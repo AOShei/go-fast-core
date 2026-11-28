@@ -2,6 +2,21 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.22 (schema 0.2)
+
+- **`label` for page labels,** asked for by go-fast-pdf
+  (`PDF_TO_CORE_LABEL.md`), whose Roman numerals and letters move here:
+  - `RomanN(v, thousands)` writes a number with an M for each thousand,
+    at most `thousands` of them, and "" past that; `LettersN(v, repeats)`
+    writes Office's repeated letters with at most `repeats` of them. A
+    PDF's page labels have no bound of their own; go-fast-pdf uses 64.
+    `Roman` and `Letters` are `RomanN(v, 3)` and `LettersN(v, 30)`, and
+    write what they wrote.
+  - `ParseRoman(s)` reads a Roman numeral in either case and says
+    whether `s` is one: exactly what `RomanN` writes for its value, with
+    at most 64 thousands (`MaxParseThousands`). "IIII", "VX" and "XLX"
+    are not numerals.
+
 ## v0.1.21 (schema 0.2)
 
 - **`blocktext`: the text of a block, built in one place.** A reader
