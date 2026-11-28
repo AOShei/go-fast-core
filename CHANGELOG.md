@@ -2,6 +2,23 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.19 (schema 0.2)
+
+- **`xmlscan`: a Start token has the whole name of its element.** A name
+  longer than `MaxNameKept` (1,024 bytes) was cut at its Start token too,
+  although `Name` said it was the name as written. Only the End token and
+  the matching of end tags need the kept part. Now `Name` and `Local` give
+  the whole name at the Start token, in a copy of its own (made only for
+  such a name, so that a reader holding it finds it unchanged), and the
+  End token gives the kept part as before (counted in `Stats.NamesCut`).
+  Names of 1,024 bytes or fewer are handed out as before. Found by
+  go-fast-ooxml: an Office 2003 custom property is named by its element,
+  and ooxml's own 4 KiB cut and warning could not be reached.
+  - **Cost:** a flag tested at each start tag; the copy is made in a
+    call of its own. Measured in instructions against v0.1.18, one
+    thread: +0.15 % on go-fast-ooxml's 788 corpus files (44 million start
+    tags), +0.05 % on go-fast-xml's 9,335 dev files.
+
 ## v0.1.18 (schema 0.2)
 
 - **`xmlscan`: names are valid UTF-8 too:** an element's (`Name`,

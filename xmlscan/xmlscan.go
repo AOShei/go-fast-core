@@ -214,6 +214,9 @@ const (
 	// MaxNameKept bounds the bytes of an open element's name that are
 	// kept, for its End token and for matching its end tag (two names
 	// longer than this match when their kept starts and lengths do).
+	// The Start token has the whole name; the End token of a longer one
+	// has its first MaxNameKept bytes or fewer, cut where a character
+	// starts.
 	MaxNameKept = 1024
 	// MaxBindingBytes bounds the prefixes and URIs of the namespace
 	// declarations in scope.
@@ -244,7 +247,7 @@ type Stats struct {
 	// they are read.
 	ValuesCut int
 	// NamesCut counts element names longer than MaxNameKept, of which
-	// only the start is kept.
+	// only the start is kept for the End token.
 	NamesCut int
 	// BindingsCut counts namespace declarations not read because those
 	// in scope already hold MaxBindingBytes.
@@ -635,7 +638,8 @@ func (s *Scanner) Depth() int { return len(s.stack) }
 // Kind returns the kind of the current token, as last returned by Next.
 func (s *Scanner) Kind() Kind { return s.kind }
 
-// Local returns the local name of the current Start or End token.
+// Local returns the local name of the current Start or End token. At an
+// End token it is cut as Name is.
 func (s *Scanner) Local() []byte { return s.local }
 
 // Name returns the qualified name of the current Start or End token as it
@@ -643,7 +647,9 @@ func (s *Scanner) Local() []byte { return s.local }
 // that is not part of a character is U+FFFD, counted in Stats.InvalidUTF8
 // at the Start token. An end tag is matched to its start tag by the name
 // so mended, so two names that differ only in such bytes match; a prefix
-// is bound by its bytes as written.
+// is bound by its bytes as written. A Start token has the whole name. An
+// End token has what was kept of its start tag's name: all of it, or the
+// first MaxNameKept bytes or fewer of a longer one (Stats.NamesCut).
 func (s *Scanner) Name() []byte { return s.qname }
 
 // Space returns the namespace of the current Start or End token.
@@ -2014,7 +2020,7 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 	if s.namesHigh {
 		full, fcolon = s.fixNames(name, colon)
 	}
-	kept := full
+	kept, long := full, false
 	if len(kept) > MaxNameKept {
 		// Cut where a character starts, as charset.CutUTF8 does, written
 		// out: a call here costs every tag, cut or not.
@@ -2023,6 +2029,7 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 			n--
 		}
 		kept = kept[:n]
+		long = true
 		s.Stats.NamesCut++
 	}
 	e := elem{
@@ -2076,10 +2083,24 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 resolved:
 	s.names = append(s.names, kept...)
 	s.stack = append(s.stack, e)
-	s.qname = s.names[e.nameStart : e.nameStart+e.nameLen]
-	s.local = localOf(s.qname, e.colon)
+	// The Start token has the whole name; only the End token has the
+	// kept one. Measured, a flag and a local name cost the least here.
+	q := s.names[e.nameStart : e.nameStart+e.nameLen]
+	if long {
+		q = wholeName(full)
+	}
+	s.qname, s.local = q, localOf(q, e.colon)
 	s.bind, s.space = e.bind, e.space
 }
+
+// wholeName copies the whole name of an element longer than MaxNameKept
+// for its Start token: a copy of its own, not the tag's bytes in the
+// window, which the next read may move, so that a reader holding the
+// name of an open element finds it unchanged, as it finds a kept name.
+// Kept out of push, which every tag runs.
+//
+//go:noinline
+func wholeName(full []byte) []byte { return bytes.Clone(full) }
 
 // declare binds prefix ("" for the default namespace) to uri, until the
 // element being opened, if any, closes.

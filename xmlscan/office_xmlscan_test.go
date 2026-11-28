@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const (
@@ -627,6 +628,75 @@ func TestInvalidUTF8InNames(t *testing.T) {
 	}
 	if s.Err() != nil || n != 4 || s.Stats.InvalidUTF8 != 2 {
 		t.Errorf("strict: %d tokens, err %v, InvalidUTF8 %d", n, s.Err(), s.Stats.InvalidUTF8)
+	}
+}
+
+// A Start token has the whole name of its element, however long. The End
+// token has what was kept of it: the first MaxNameKept bytes or fewer, cut
+// where a character starts. The names are two-byte characters after a
+// one-byte start, so the cut falls inside a character.
+func TestLongNameAtStart(t *testing.T) {
+	e := strings.Repeat(string(rune(0xE9)), 1500)
+	bad := string([]byte{0xFF})
+	names := []string{
+		"p:x" + e,       // a prefix
+		"x" + e + "x:y", // the colon past the cut
+		"x" + bad + e,   // mended at the Start token
+		"p:x" + bad + e, // mended, with a prefix
+		"x" + e[:1021],  // MaxNameKept bytes, not cut
+		"x" + e[:1023],  // one byte more, cut
+	}
+	for _, name := range names {
+		want := strings.ToValidUTF8(name, string(utf8.RuneError))
+		colon := strings.IndexByte(want, ':')
+		cut := len(want) > MaxNameKept
+		in := `<r xmlns:p="u"><` + name + ` a="1">t</` + name + `></r>`
+		for _, recover := range []bool{false, true} {
+			for _, s := range []*Scanner{
+				NewBytes([]byte(in), &Options{Recover: recover}),
+				New(strings.NewReader(in), &Options{Recover: recover, BufferSize: 64}),
+			} {
+				var start, end, endLocal, text string
+				var held []byte
+				for k := s.Next(); k != EOF; k = s.Next() {
+					d := s.Depth()
+					switch {
+					case k == Start && d == 2:
+						start, held = string(s.Name()), s.Name()
+						if got := string(s.Local()); got != want[colon+1:] {
+							t.Errorf("%.8q: local %d bytes, want %d", name, len(got), len(want)-colon-1)
+						}
+						if _, local, value := s.AttrAt(0); string(local) != "a" || string(value) != "1" {
+							t.Errorf("%.8q: attribute %q=%q", name, local, value)
+						}
+					case k == Text && d == 2:
+						text = string(s.Text())
+					case k == End && d == 1:
+						end, endLocal = string(s.Name()), string(s.Local())
+					}
+				}
+				// The name of the Start token, held, is unchanged after
+				// the window has moved on.
+				if string(held) != want {
+					t.Errorf("%.8q: the held name changed", name)
+				}
+				if s.Err() != nil || start != want || text != "t" {
+					t.Errorf("%.8q recover %v: err %v; start %d bytes, want %d; text %q", name, recover, s.Err(), len(start), len(want), text)
+				}
+				if !cut {
+					if end != want || s.Stats.NamesCut != 0 {
+						t.Errorf("%.8q: end %d bytes, want %d; NamesCut %d", name, len(end), len(want), s.Stats.NamesCut)
+					}
+					continue
+				}
+				if !strings.HasPrefix(want, end) || len(end) > MaxNameKept || len(end) < MaxNameKept-3 || !utf8.ValidString(end) || s.Stats.NamesCut != 1 {
+					t.Errorf("%.8q: end %d bytes; NamesCut %d", name, len(end), s.Stats.NamesCut)
+				}
+				if wantLocal := end[min(colon+1, len(end)):]; endLocal != wantLocal {
+					t.Errorf("%.8q: end local %d bytes, want %d", name, len(endLocal), len(wantLocal))
+				}
+			}
+		}
 	}
 }
 
