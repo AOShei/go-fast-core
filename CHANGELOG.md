@@ -2,6 +2,38 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.20 (schema 0.2)
+
+- **Span functions, in the root package.** A span is a byte range of
+  `Block.Text`, so every change to the text moves its spans, and the
+  libraries each wrote that arithmetic out for themselves. go-fast-xml
+  found a bug in its copy (a span's start counted white space that a
+  line break later took away); go-fast-html has the same one with CSS
+  `white-space: pre`. Written once here:
+  - `AppendSpan(spans, s)`: appends a span, or extends the last when `s`
+    starts where it ends with the same style, link and reasons; and
+    `ExtendLastSpan(spans, s)`, the test and extension alone, for a reader
+    that does more for a new span (go-fast-odf, go-fast-ooxml's Word and
+    DrawingML readers, which charge a new link to their budget).
+  - `AppendSpansShifted(dst, spans, n)`: spans moved `n` bytes, for text
+    joined after other text or put before them (go-fast-ooxml and
+    go-fast-msbin's runs of code, joined titles and notes; go-fast-rtf,
+    go-fast-odf).
+  - `AppendSpansIn(dst, spans, from, to, piece)`: the parts of spans in
+    `[from, to)`, moved to offsets in that piece of the text, on
+    character boundaries (go-fast-pdf's cut of a marker, go-fast-xml's
+    pieces of a long block, trims in go-fast-html, go-fast-rtf and
+    go-fast-ooxml's Visio reader).
+  - `(*Block).SetDisplayWhole(reasons)`: reasons declared for the whole
+    block, taken off its spans and table regions (go-fast-odf `whole`,
+    go-fast-ooxml `hideWhole`, go-fast-rtf `displayWhole`, go-fast-html
+    `hideBlock`, which agree, except that go-fast-odf's leaves a block
+    with no text and no table as it is).
+  - `(*Block).MarkerInText()`: a block's marker made part of its text,
+    and its spans moved after it (go-fast-odf, twice, and go-fast-rtf).
+    With no text it is the marker alone, where the copies left a space
+    after it.
+
 ## v0.1.19 (schema 0.2)
 
 - **`xmlscan`: a Start token has the whole name of its element.** A name
