@@ -673,12 +673,13 @@ func TestLongNameAtStart(t *testing.T) {
 						text = string(s.Text())
 					case k == End && d == 1:
 						end, endLocal = string(s.Name()), string(s.Local())
+						// The name of the Start token, held while the
+						// element is open, is unchanged after the window
+						// has moved on.
+						if string(held) != want {
+							t.Errorf("%.8q: the held name changed", name)
+						}
 					}
-				}
-				// The name of the Start token, held, is unchanged after
-				// the window has moved on.
-				if string(held) != want {
-					t.Errorf("%.8q: the held name changed", name)
 				}
 				if s.Err() != nil || start != want || text != "t" {
 					t.Errorf("%.8q recover %v: err %v; start %d bytes, want %d; text %q", name, recover, s.Err(), len(start), len(want), text)
