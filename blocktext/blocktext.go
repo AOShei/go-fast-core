@@ -1,0 +1,396 @@
+// Package blocktext builds the text of a block from the pieces a reader
+// finds, with its spans, in one place for every library.
+//
+// A span is a byte range of the text, and the text changes as it is
+// built: white space is collapsed, held back until text follows it, taken
+// off before a line break, trimmed at the ends. A reader that records a
+// span's start as a number while that goes on can record the wrong one:
+// go-fast-xml and go-fast-html each did, where a line break took white
+// space that a span's start had counted. Here a reader never holds a
+// position. It opens a span when its element starts and closes it when it
+// ends, and the builder keeps the start true through whatever the text
+// does in between.
+//
+// What a reader decides is the format's, not the builder's: which white
+// space mode a piece of text is in (Collapse for HTML, OpenDocument and
+// XML; Keep for Word, RTF and the binary formats, and where a format asks
+// to keep it), where its line breaks are, and what its spans say.
+package blocktext
+
+import (
+	"unicode"
+	"unicode/utf8"
+	"unsafe"
+
+	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/clean"
+	"github.com/AOShei/go-fast-core/hidden"
+)
+
+// Mode says how the white space of a piece of text is read: space, tab,
+// and the line ends (line feed, carriage return, form feed, line
+// tabulation, next line, line and paragraph separators).
+type Mode uint8
+
+const (
+	// Collapse reads a run of white space as one space, and none at the
+	// start of the block or after a line break: HTML, OpenDocument, XML.
+	Collapse Mode = iota
+	// Keep keeps white space as written, and each line end (a carriage
+	// return and a line feed together are one) as a line feed:
+	// Word, RTF, the binary formats, CSS white-space pre, xml:space
+	// "preserve".
+	Keep
+	// KeepLineEnds keeps line ends and collapses the rest (CSS
+	// white-space pre-line): a line end is a LineBreak.
+	KeepLineEnds
+)
+
+// Builder builds the text of one block at a time. Its zero value is
+// ready to use. After Finish it is ready for the next block, with the
+// spans that were open still open, from the start of that block.
+type Builder struct {
+	// Flags are what is applied to text besides validity and control
+	// characters, which always are: clean.Ligatures for prose, nothing
+	// (clean.Verbatim) for code.
+	Flags clean.Flags
+	// Removed counts the control characters removed, over the builder's
+	// life: Reset keeps it.
+	Removed int
+	// KeepIndent keeps white space at the start of the block, as code
+	// keeps its indentation; KeepTrailing keeps it at the end. Without
+	// them, both ends are trimmed.
+	KeepIndent, KeepTrailing bool
+
+	buf  []byte // the text, white space held back not included
+	pend []byte // white space held until text follows it
+	// open holds the spans open: where each starts in the text as it
+	// will be once what is held is written, kept true as what is held
+	// changes.
+	open  []openSpan
+	spans []gofastcore.Span
+}
+
+type openSpan struct {
+	start int
+	span  gofastcore.Span // Style, Href and Display; the range is ignored
+	live  bool
+}
+
+// Span is a span opened with Open, to be closed with Close.
+type Span int
+
+// Reset empties the builder for a new block and forgets the spans open.
+func (b *Builder) Reset() {
+	b.buf, b.pend, b.open, b.spans = b.buf[:0], b.pend[:0], b.open[:0], b.spans[:0]
+}
+
+// Len returns the bytes of text held, white space held back included:
+// what a budget is charged for.
+func (b *Builder) Len() int { return len(b.buf) + len(b.pend) }
+
+// Empty reports whether no text has been written since the block began
+// (white space held back is not text).
+func (b *Builder) Empty() bool { return len(b.buf) == 0 }
+
+// Text returns the text written so far, without the white space held
+// back. It is the builder's: it is good until the next call.
+func (b *Builder) Text() []byte { return b.buf }
+
+// Open opens a span with s's style, link and display reasons, starting
+// where the next text will go: after white space held back now, which
+// is not the span's. Spans may be open in any number and closed in any
+// order.
+func (b *Builder) Open(s gofastcore.Span) Span {
+	o := openSpan{start: len(b.buf) + len(b.pend), span: s, live: true}
+	for i := range b.open {
+		if !b.open[i].live {
+			b.open[i] = o
+			return Span(i)
+		}
+	}
+	b.open = append(b.open, o)
+	return Span(len(b.open) - 1)
+}
+
+// Close closes a span: it covers the text written since it was opened,
+// less white space at its start (white space after its text is still
+// held back, not written), and nothing if that is none. A span that
+// starts where the last span recorded ends, and says the same, extends
+// it.
+func (b *Builder) Close(h Span) {
+	o := &b.open[h]
+	if !o.live {
+		return
+	}
+	o.live = false
+	b.add(o.start, o.span)
+	for n := len(b.open); n > 0 && !b.open[n-1].live; n-- {
+		b.open = b.open[:n-1]
+	}
+}
+
+// add records the span from start to the end of the text written.
+func (b *Builder) add(start int, s gofastcore.Span) {
+	end := len(b.buf)
+	start = min(start, end)
+	for start < end && (b.buf[start] == ' ' || b.buf[start] == '\n') {
+		start++
+	}
+	s.Start, s.End = start, end
+	b.spans = gofastcore.AppendSpan(b.spans, s)
+}
+
+// OpenText returns the text of an open span written so far, less white
+// space at its start: what a reader stores of a link before it closes.
+// It is the builder's: it is good until the next call.
+func (b *Builder) OpenText(h Span) []byte {
+	start := min(b.open[h].start, len(b.buf))
+	for start < len(b.buf) && (b.buf[start] == ' ' || b.buf[start] == '\n') {
+		start++
+	}
+	return b.buf[start:]
+}
+
+// hold sets the white space held back to its first n bytes, and keeps the
+// spans open after it true.
+func (b *Builder) hold(n int) {
+	b.pend = b.pend[:n]
+	limit := len(b.buf) + n
+	for i := range b.open {
+		b.open[i].start = min(b.open[i].start, limit)
+	}
+}
+
+// write writes the white space held back, before text: at the start of
+// the block there is none, but with KeepIndent.
+func (b *Builder) write() {
+	if len(b.pend) == 0 {
+		return
+	}
+	if len(b.buf) == 0 && !b.KeepIndent {
+		b.hold(0)
+		return
+	}
+	b.buf = append(b.buf, b.pend...)
+	b.pend = b.pend[:0]
+}
+
+// lastSpace reports whether the last thing in the text, held back or
+// written, is white space, or there is nothing.
+func (b *Builder) lastSpace() bool {
+	if n := len(b.pend); n > 0 {
+		c := b.pend[n-1]
+		return c == ' ' || c == '\t' || c == '\n'
+	}
+	if n := len(b.buf); n > 0 {
+		c := b.buf[n-1]
+		return c == ' ' || c == '\t' || c == '\n'
+	}
+	return true
+}
+
+// Space adds a boundary of white space, as collapsed white space is:
+// one space, if the text has some and does not already end in white
+// space.
+func (b *Builder) Space() {
+	if !b.lastSpace() {
+		b.pend = append(b.pend, ' ')
+	}
+}
+
+// LineBreak adds a line break the markup writes (HTML's <br>, Word's
+// w:br): spaces held back before it are dropped, and a line feed is
+// held, so that two breaks give two. Like other white space, breaks are
+// dropped at the ends of the block.
+func (b *Builder) LineBreak() {
+	n := len(b.pend)
+	for n > 0 && b.pend[n-1] == ' ' {
+		n--
+	}
+	b.hold(n)
+	b.pend = append(b.pend, '\n')
+}
+
+// LineEnd ends the line, as a block boundary inside a table cell or a
+// list item does: a LineBreak, unless the text is empty or already ends
+// in a line feed, written or held.
+func (b *Builder) LineEnd() {
+	if n := len(b.pend); n > 0 && b.pend[n-1] == '\n' || len(b.buf) == 0 || len(b.pend) == 0 && b.buf[len(b.buf)-1] == '\n' {
+		return
+	}
+	b.LineBreak()
+}
+
+// Break adds a hard break: all the white space held back becomes one
+// line feed.
+func (b *Builder) Break() {
+	b.hold(0)
+	b.pend = append(b.pend, '\n')
+}
+
+// AppendString is Append for a string. The string is read in place, not
+// copied.
+func (b *Builder) AppendString(t string, m Mode) {
+	b.Append(unsafe.Slice(unsafe.StringData(t), len(t)), m)
+}
+
+// Append adds text in mode m. It is cleaned as it is added, by
+// clean.Append with b.Flags: valid UTF-8 (a byte that is no character is
+// U+FFFD), no control characters but line feed and tab, line and page
+// separators as line feeds, and with clean.Ligatures the ligatures as
+// letters. White space is read as m says, and held back until text
+// follows it. t is only read.
+func (b *Builder) Append(t []byte, m Mode) {
+	for i := 0; i < len(t); {
+		c := t[i]
+		n := 0
+		if isSpace[c] {
+			n = spaceLen(t, i)
+		}
+		if n == 0 {
+			// A run of text up to white space. A run of printable ASCII,
+			// most text, is copied as it is, with each single space
+			// between two of its bytes: in every mode that space is what
+			// collapsing would leave, and nothing after it can take it.
+			// Another run is cleaned.
+			j, plain := i, true
+			for j < len(t) {
+				d := t[j]
+				if isPlain[d] {
+					j++
+					continue
+				}
+				if d == ' ' && plain && j > i && j+1 < len(t) && isPlain[t[j+1]] {
+					j++
+					continue
+				}
+				if isSpace[d] && spaceLen(t, j) > 0 {
+					break
+				}
+				plain = false
+				j++
+			}
+			if plain {
+				b.write()
+				b.buf = append(b.buf, t[i:j]...)
+			} else {
+				before := len(b.buf)
+				b.write()
+				written := len(b.buf)
+				var removed int
+				b.buf, removed = clean.Append(b.buf, t[i:j], b.Flags)
+				b.Removed += removed
+				if len(b.buf) == written && written > before {
+					// Nothing was left of the run (control characters):
+					// the white space before it is held again.
+					b.pend = append(b.pend[:0], b.buf[before:written]...)
+					b.buf = b.buf[:before]
+				}
+			}
+			i = j
+			continue
+		}
+		if n > 1 || c == '\v' {
+			// Next line, line and paragraph separators, line tabulation:
+			// line ends, as clean reads them.
+			i += n
+			c = '\n'
+		} else {
+			i++
+		}
+		if c == '\r' && i < len(t) && t[i] == '\n' {
+			i++
+			c = '\n'
+		}
+		switch m {
+		case Keep:
+			if c == '\r' || c == '\f' {
+				c = '\n'
+			}
+			b.pend = append(b.pend, c)
+		case KeepLineEnds:
+			if c == '\n' || c == '\r' {
+				b.LineBreak()
+			} else {
+				b.Space()
+			}
+		default:
+			b.Space()
+		}
+	}
+}
+
+// isPlain marks printable ASCII but the space: text that clean keeps as
+// it is.
+var isPlain = func() (t [256]bool) {
+	for c := 0x21; c < 0x7F; c++ {
+		t[c] = true
+	}
+	return t
+}()
+
+// isSpace marks the bytes that start white space: space, tab, line feed,
+// carriage return, form feed and line tabulation, and the first bytes of
+// next line (U+0085) and of the line and paragraph separators (U+2028,
+// U+2029), which spaceLen checks further.
+var isSpace = [256]bool{' ': true, '\t': true, '\n': true, '\r': true, '\f': true, '\v': true, 0xC2: true, 0xE2: true}
+
+// spaceLen returns the length of the white space at t[i], whose byte
+// isSpace marks: 0 if it starts none.
+func spaceLen(t []byte, i int) int {
+	switch c := t[i]; {
+	case c == 0xC2:
+		if i+1 < len(t) && t[i+1] == 0x85 {
+			return 2
+		}
+		return 0
+	case c == 0xE2:
+		if i+2 < len(t) && t[i+1] == 0x80 && (t[i+2] == 0xA8 || t[i+2] == 0xA9) {
+			return 3
+		}
+		return 0
+	}
+	return 1
+}
+
+// Finish ends the block. It returns the text, trimmed of white space at
+// both ends (but as KeepIndent and KeepTrailing say), its spans and its display
+// reasons. Spans still open give the block the part of their text read
+// so far and stay open, from the start of the next block (an element
+// that a block boundary falls inside). The reasons are placed by
+// hidden.Settle: one that covers all the text is the block's, the others
+// stay on their spans, and display is every reason the block has.
+func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofastcore.Display) {
+	if b.KeepTrailing && len(b.pend) > 0 && (len(b.buf) > 0 || b.KeepIndent) {
+		b.buf = append(b.buf, b.pend...)
+		b.pend = b.pend[:0]
+	}
+	for i := range b.open {
+		if b.open[i].live {
+			b.add(b.open[i].start, b.open[i].span)
+		}
+	}
+	from, to := 0, len(b.buf)
+	for !b.KeepTrailing && to > from {
+		r, n := utf8.DecodeLastRune(b.buf[from:to])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		to -= n
+	}
+	for !b.KeepIndent && from < to {
+		r, n := utf8.DecodeRune(b.buf[from:to])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		from += n
+	}
+	text = string(b.buf[from:to])
+	spans, display = hidden.Settle(b.spans, from, to, b.buf)
+	b.buf, b.pend, b.spans = b.buf[:0], b.pend[:0], b.spans[:0]
+	for i := range b.open {
+		b.open[i].start = 0
+	}
+	return text, spans, display
+}

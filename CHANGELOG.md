@@ -2,6 +2,42 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.21 (schema 0.2)
+
+- **`blocktext`: the text of a block, built in one place.** A reader
+  appends the pieces it finds (`Append`, `AppendString`) in a white-space
+  mode (`Collapse`: HTML, OpenDocument, XML; `Keep`: Word, RTF, the binary
+  formats, CSS `pre`, `xml:space="preserve"`; `KeepLineEnds`: CSS
+  `pre-line`), adds breaks (`LineBreak`, `LineEnd`, `Break`, `Space`),
+  opens a span when an element starts and closes it when it ends (`Open`,
+  `Close`), and ends the block with `Finish`: the text trimmed, its spans,
+  its display reasons placed by `hidden.Settle`.
+  - **The reader never holds a position.** White space is held back until
+    text follows it and taken off before a line break; the builder keeps
+    an open span's start true through that. go-fast-xml and go-fast-html
+    each had a bug here (a span's start counted white space a line break
+    took).
+  - **The rules, the same for every library that uses it:**
+    - text is cleaned by `clean.Append` as it is added;
+    - line tabulation, next line (U+0085) and the line and paragraph
+      separators (U+2028, U+2029) are line ends, as `clean` reads them:
+      collapsed with other white space, or kept as line feeds;
+    - a span covers no white space at its start or its end;
+    - a span next to the last with the same style, link and reasons
+      extends it;
+    - a block that ends inside a span gives it the text so far, and the
+      span goes on from the start of the next block.
+  - **Checked:** unit tests of each mode and break, and a random test
+    (20,000 sequences, fuzzed in CI as `FuzzBuilder`). It holds that the
+    block is valid, that collapsed text has no two spaces and no space by
+    a line break, and that each span covers exactly the letters written
+    while it was open.
+  - **Speed,** measured with go-fast-html moved onto it, against html
+    v0.7.5, in instructions, one thread: -0.7 % on its 129 HTML, MHTML
+    and Markdown dev files; -0.3 % on its 404 dev files with JSON, YAML
+    and subtitles. Cycles were the same within the noise of the machine. A run of printable ASCII, with the single spaces in it,
+    is copied in one piece; only other runs go through `clean`.
+
 ## v0.1.20 (schema 0.2)
 
 - **Span functions, in the root package.** A span is a byte range of
