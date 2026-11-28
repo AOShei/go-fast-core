@@ -2,6 +2,22 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.24 (schema 0.2)
+
+- **`blocktext`: a span no longer starts with a tab.** A span opened
+  before white space kept as written (`Keep`) skipped spaces and line
+  feeds at its start but not a tab: bold "\tbold" after "a" covered
+  "\tbold", and `OpenText` gave the same. Now every white space the
+  builder writes (space, tab, line feed) is skipped, as the join of
+  v0.1.23 already counted it. Found by go-fast-ooxml. Span ends were
+  right: white space after a span's text is held back, not written.
+  - The random test and `FuzzBuilder` now check that no span has white
+    space at either end; before, they checked a span's letters "give or
+    take white space", which let this through.
+  - Over the corpus with spans on, go-fast-html v0.8.1, go-fast-odf
+    v0.4.0 and go-fast-rtf v0.4.0 have no span that starts with a tab in
+    any of the 10,313 dev files: nothing of theirs changes.
+
 ## v0.1.23 (schema 0.2)
 
 Follows v0.1.22 (`label`).
