@@ -19,6 +19,10 @@ Follows v0.1.22 (`label`).
     else; in each block that changes, the spans cover the same text but
     its white space, in fewer spans. Two hidden runs with a space between
     are one span again, as html v0.7.5 had it.
+- **`blocktext.AppendRune`** adds one character, for a reader that reads
+  a character at a time (go-fast-rtf): a printable ASCII character is
+  written without the work of a run. A carriage return and a line feed
+  added one at a time are two line ends, not a pair.
 
 ## v0.1.22 (schema 0.2)
 

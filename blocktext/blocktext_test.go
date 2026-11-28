@@ -239,6 +239,25 @@ func TestSpansJoinedOverWhiteSpace(t *testing.T) {
 	}
 }
 
+// AppendRune gives what Append gives, a character at a time (but for a
+// carriage return and line feed pair, which it reads as two).
+func TestAppendRune(t *testing.T) {
+	src := "a  b" + string(rune(0xFB01)) + "\x01\nc \r" + string(rune(0x2028)) + " d" + string(rune(0x1F600))
+	for _, m := range []Mode{Collapse, Keep, KeepLineEnds} {
+		var one, each Builder
+		one.Flags, each.Flags = clean.Ligatures, clean.Ligatures
+		one.AppendString(src, m)
+		for _, c := range src {
+			each.AppendRune(c, m)
+		}
+		t1, _, _ := one.Finish()
+		t2, _, _ := each.Finish()
+		if t1 != t2 || one.Removed != each.Removed {
+			t.Errorf("mode %d: %q (%d) and %q (%d)", m, t1, one.Removed, t2, each.Removed)
+		}
+	}
+}
+
 func TestOpenText(t *testing.T) {
 	var b Builder
 	b.AppendString("a ", Collapse)

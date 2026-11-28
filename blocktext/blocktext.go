@@ -252,6 +252,20 @@ func (b *Builder) Break() {
 	b.pend = append(b.pend, '\n')
 }
 
+// AppendRune is Append for one character, for a reader that reads a
+// character at a time (RTF): a printable ASCII character is written as it
+// is, without the work of a run. A carriage return and a line feed added
+// one at a time are two line ends, not a pair.
+func (b *Builder) AppendRune(c rune, m Mode) {
+	if c > ' ' && c < 0x7F {
+		b.write()
+		b.buf = append(b.buf, byte(c))
+		return
+	}
+	var e [utf8.UTFMax]byte
+	b.Append(e[:utf8.EncodeRune(e[:], c)], m)
+}
+
 // AppendString is Append for a string. The string is read in place, not
 // copied.
 func (b *Builder) AppendString(t string, m Mode) {
