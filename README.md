@@ -240,7 +240,7 @@ Everything a file contains is extracted, including content the file says is not 
 ### Where the reason is
 
 - **`Block.Display`** lists every reason declared anywhere in the block, so `b.Display != 0` is the only test needed.
-- **Part of a block.** When a reason applies to only a passage, a `Span` with `Display` set marks the range; for a table, a `DisplayCells` region marks the cells. A reason that appears on a span or region applies only there; one that appears on none applies to the whole block. `b.DisplayWhole()` and `b.DisplayedText(exclude)` do this arithmetic.
+- **Part of a block.** When a reason applies to only a passage, a `Span` with `Display` set marks the range; for a table, a `DisplayCells` region marks the cells. A reason that appears on a span or region applies only there; one that appears on none applies to the whole block. `b.DisplayWhole()` and `b.DisplayedText(exclude)` do this arithmetic; `b.SetDisplayWhole(reasons)` declares reasons for the whole block, taking them off its spans and regions.
 - **`Part.Display`** marks a whole hidden sheet or slide; its blocks carry the same reasons.
 - There is no warning for content that carries a reason. Warnings are for facts about the extraction: damage, limits, unsupported features, encryption, trailing data.
 
@@ -437,6 +437,8 @@ Code that more than one library needs lives here once, so that a fix is made onc
 | `rfc822` | Internet messages and MIME: the header section, encoded words, parameters (as mail has them, RFC 2231, and as browsers read MHTML, `ParamsRelaxed`), multipart bodies (`Split`, and `SplitAnywhere` for MHTML), transfer encodings, and mail's reading of character sets over `charset` (`DecodeCharset`: US-ASCII text that is valid UTF-8 is UTF-8, `utf-16` without a mark is big-endian) | go-fast-email, go-fast-html |
 | `envelope` | what protects an encrypted package in its compound-file envelope (rights management, including the .NET classes' `EUL-` licences around XPS; a password or certificates; not stated), and one wording of it for the error (`Message`) | go-fast-ooxml, go-fast-pdf, go-fast-msbin |
 | `entity` | HTML character references: the WHATWG standard's named references, the numeric ones with its replacement rules, and `Classic`, the names HTML 4 had | go-fast-html, go-fast-xml |
+
+**Spans.** A span is a byte range of `Block.Text`, so every change to the text moves its spans. The functions that do it, each written out in two or more libraries before, are in the root package: `AppendSpan` and `ExtendLastSpan` (extend the last span when the next piece has the same properties), `AppendSpansShifted` (text joined, or put before the spans), `AppendSpansIn` (the spans of a piece of the text: after a trim, a cut from the front, a block cut in two; on character boundaries) and `b.MarkerInText()` (a marker made part of the text). `hidden.Settle` places the display reasons of a paragraph's spans.
 
 **Decoding where the copies disagreed.** The answer here is the WHATWG Encoding Standard's: a byte a single-byte Windows code page leaves undefined in 0x80 to 0x9F is the C1 control of the same value (0x81 in windows-1252 is U+0081), not U+FFFD; the label ISO-8859-1 means windows-1252; GBK byte 0x80 is the euro sign; Mac Roman is Apple's table (0xDB the euro sign); a lead byte followed by an ASCII byte that makes no character with it is U+FFFD and the ASCII byte is read again; the user-defined areas of code pages 932 and 936 are Private Use Area characters, and Shift_JIS byte 0x80 is U+0080.
 
