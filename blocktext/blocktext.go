@@ -116,8 +116,8 @@ func (b *Builder) Open(s gofastcore.Span) Span {
 // Close closes a span: it covers the text written since it was opened,
 // less white space at its start (white space after its text is still
 // held back, not written), and nothing if that is none. A span that
-// starts where the last span recorded ends, and says the same, extends
-// it.
+// says what the last span recorded says, with only white space between
+// them, extends it.
 func (b *Builder) Close(h Span) {
 	o := &b.open[h]
 	if !o.live {
@@ -130,15 +130,38 @@ func (b *Builder) Close(h Span) {
 	}
 }
 
-// add records the span from start to the end of the text written.
+// add records the span from start to the end of the text written. A span
+// that says what the last span recorded says, with nothing but white
+// space between them, extends it over that white space: a run read in
+// pieces, or two runs a space apart, is one span.
 func (b *Builder) add(start int, s gofastcore.Span) {
 	end := len(b.buf)
 	start = min(start, end)
 	for start < end && (b.buf[start] == ' ' || b.buf[start] == '\n') {
 		start++
 	}
+	if start >= end {
+		return
+	}
+	if n := len(b.spans); n > 0 {
+		last := &b.spans[n-1]
+		if last.Style == s.Style && last.Href == s.Href && last.Display == s.Display && last.End <= start && blank(b.buf[last.End:start]) {
+			last.End = max(last.End, end)
+			return
+		}
+	}
 	s.Start, s.End = start, end
-	b.spans = gofastcore.AppendSpan(b.spans, s)
+	b.spans = append(b.spans, s)
+}
+
+// blank reports whether t is white space only, or nothing.
+func blank(t []byte) bool {
+	for _, c := range t {
+		if c != ' ' && c != '\t' && c != '\n' {
+			return false
+		}
+	}
+	return true
 }
 
 // OpenText returns the text of an open span written so far, less white

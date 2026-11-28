@@ -215,6 +215,30 @@ func TestEmptiedRun(t *testing.T) {
 	}
 }
 
+// Spans that say the same, a space apart, are one: a run read in pieces
+// (go-fast-odf), two hidden runs with a space between (go-fast-html).
+// Spans that say something else are not joined over the space.
+func TestSpansJoinedOverWhiteSpace(t *testing.T) {
+	var b Builder
+	for _, piece := range []string{"0 - ", "Aut", " - ", "H"} {
+		h := b.Open(bold)
+		b.AppendString(piece, Collapse)
+		b.Close(h)
+	}
+	b.AppendString(" x ", Collapse)
+	h := b.Open(bold)
+	b.AppendString("y", Collapse)
+	b.Close(h)
+	h = b.Open(gofastcore.Span{Style: gofastcore.StyleItalic})
+	b.AppendString(" z", Collapse)
+	b.Close(h)
+	text, spans, _ := b.Finish()
+	want := []gofastcore.Span{span(0, 11, bold), span(14, 15, bold), span(16, 17, gofastcore.Span{Style: gofastcore.StyleItalic})}
+	if text != "0 - Aut - H x y z" || !reflect.DeepEqual(spans, want) {
+		t.Errorf("%q %+v", text, spans)
+	}
+}
+
 func TestOpenText(t *testing.T) {
 	var b Builder
 	b.AppendString("a ", Collapse)

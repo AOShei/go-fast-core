@@ -2,6 +2,24 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.23 (schema 0.2)
+
+Follows v0.1.22 (`label`).
+
+- **`blocktext` joins spans over white space.** A span that says what the
+  last span says (style, link, reasons), with nothing but white space
+  between them, extends it over that white space. In v0.1.21 spans were
+  joined only when they touched, and since a span covers no white space at
+  its ends, a run read in pieces could come out as several spans: moving
+  go-fast-odf onto the builder split a bold "0 - Aut - H" into four. Now
+  it is one, as go-fast-odf gave it and as go-fast-pdf joins the words of
+  a run.
+  - With go-fast-html v0.8.0, on v0.1.21 and on this, over the corpus
+    with spans on: the spans of 75 of 10,313 dev files change, and nothing
+    else; in each block that changes, the spans cover the same text but
+    its white space, in fewer spans. Two hidden runs with a space between
+    are one span again, as html v0.7.5 had it.
+
 ## v0.1.22 (schema 0.2)
 
 - **`label` for page labels,** asked for by go-fast-pdf
