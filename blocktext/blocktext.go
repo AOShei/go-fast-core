@@ -92,6 +92,21 @@ func (b *Builder) Reset() {
 // what a budget is charged for.
 func (b *Builder) Len() int { return len(b.buf) + len(b.pend) }
 
+// Pos returns where the next letter written will start in Text(): after
+// the white space held back, which is written before it, or at 0 at the
+// start of the block, where that white space is dropped (unless
+// KeepIndent). It is for a reader that must know, before it writes a
+// word, where the word will be (go-fast-xml cuts a long text where a word
+// starts, with Cut); white space appended first would come before the
+// letter and move it. Like any position in Text(), it stays true as text
+// is added, until Cut moves it back or Finish ends the block.
+func (b *Builder) Pos() int {
+	if len(b.buf) == 0 && !b.KeepIndent {
+		return 0
+	}
+	return len(b.buf) + len(b.pend)
+}
+
 // Empty reports whether no text has been written since the block began
 // (white space held back is not text).
 func (b *Builder) Empty() bool { return len(b.buf) == 0 }
@@ -204,6 +219,7 @@ func (b *Builder) write() {
 	if len(b.pend) == 0 {
 		return
 	}
+	// Pos follows the same rule.
 	if len(b.buf) == 0 && !b.KeepIndent {
 		b.hold(0)
 		return

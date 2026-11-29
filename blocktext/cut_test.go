@@ -177,6 +177,7 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 			if a.Flags&clean.Ligatures != 0 && s == string(rune(0xFB01)) {
 				s = "fi"
 			}
+			pa0, pb0 := a.Pos(), b.Pos()
 			a.AppendString(s, Keep)
 			if cuts {
 				b.AppendString(s, Keep)
@@ -184,14 +185,27 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 				b.AppendClean([]byte(s))
 			}
 			fmt.Fprintf(&log, "clean(%q) ", s)
+			if err := checkPos(&a, pa0, s); err != "" {
+				return fail("%s", err)
+			}
+			if err := checkPos(&b, pb0, s); err != "" {
+				return fail("%s", err)
+			}
 		case op < 6:
 			s := letters[r.IntN(len(letters))]
 			if r.IntN(3) == 0 {
 				s = controls[r.IntN(len(controls))]
 			}
+			pa0, pb0 := a.Pos(), b.Pos()
 			a.AppendString(s, m)
 			b.AppendString(s, m)
 			fmt.Fprintf(&log, "text(%q,%d) ", s, m)
+			if err := checkPos(&a, pa0, s); err != "" {
+				return fail("%s", err)
+			}
+			if err := checkPos(&b, pb0, s); err != "" {
+				return fail("%s", err)
+			}
 		case op == 6:
 			s := spaces[r.IntN(len(spaces))]
 			a.AppendString(s, m)
@@ -371,4 +385,22 @@ func marks(blocks []piece) []string {
 		}
 	}
 	return out
+}
+
+// checkPos checks that the first letter of s, just appended, starts at
+// pos, what Pos gave before: when s starts with a letter that cleaning
+// keeps (not white space, not a control character).
+func checkPos(b *Builder, pos int, s string) string {
+	c, _ := utf8.DecodeRuneInString(s)
+	if s == "" || unicode.IsSpace(c) || unicode.IsControl(c) {
+		return ""
+	}
+	want := string(c)
+	if c >= 0xFB00 && c <= 0xFB06 && b.Flags&clean.Ligatures != 0 {
+		want = gofastcore.Ligature(c)[:1]
+	}
+	if t := string(b.Text()); pos > len(t) || !strings.HasPrefix(t[pos:], want) {
+		return fmt.Sprintf("Pos gave %d before %q; the text is %q", pos, s, t)
+	}
+	return ""
 }
