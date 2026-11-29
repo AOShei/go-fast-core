@@ -18,11 +18,13 @@
 package blocktext
 
 import (
+	"bytes"
 	"unicode"
 	"unicode/utf8"
 	"unsafe"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/charset"
 	"github.com/AOShei/go-fast-core/clean"
 	"github.com/AOShei/go-fast-core/hidden"
 )
@@ -69,6 +71,7 @@ type Builder struct {
 	// changes.
 	open  []openSpan
 	spans []gofastcore.Span
+	cut   []gofastcore.Span // the spans of a block Cut gives, before Settle
 }
 
 type openSpan struct {
@@ -94,7 +97,9 @@ func (b *Builder) Len() int { return len(b.buf) + len(b.pend) }
 func (b *Builder) Empty() bool { return len(b.buf) == 0 }
 
 // Text returns the text written so far, without the white space held
-// back. It is the builder's: it is good until the next call.
+// back. It is the builder's: it is good until the next call. A position
+// in it stays true as text is added, until Cut moves it back or Finish
+// ends the block.
 func (b *Builder) Text() []byte { return b.buf }
 
 // Open opens a span with s's style, link and display reasons, starting
@@ -135,23 +140,27 @@ func (b *Builder) Close(h Span) {
 // space between them, extends it over that white space: a run read in
 // pieces, or two runs a space apart, is one span.
 func (b *Builder) add(start int, s gofastcore.Span) {
-	end := len(b.buf)
+	b.spans = b.record(b.spans, start, len(b.buf), s)
+}
+
+// record is add for the span from start to end, recorded in spans.
+func (b *Builder) record(spans []gofastcore.Span, start, end int, s gofastcore.Span) []gofastcore.Span {
 	start = min(start, end)
 	for start < end && white(b.buf[start]) {
 		start++
 	}
 	if start >= end {
-		return
+		return spans
 	}
-	if n := len(b.spans); n > 0 {
-		last := &b.spans[n-1]
+	if n := len(spans); n > 0 {
+		last := &spans[n-1]
 		if last.Style == s.Style && last.Href == s.Href && last.Display == s.Display && last.End <= start && blank(b.buf[last.End:start]) {
 			last.End = max(last.End, end)
-			return
+			return spans
 		}
 	}
 	s.Start, s.End = start, end
-	b.spans = append(b.spans, s)
+	return append(spans, s)
 }
 
 // blank reports whether t is white space only, or nothing.
@@ -266,6 +275,41 @@ func (b *Builder) AppendRune(c rune, m Mode) {
 	}
 	var e [utf8.UTFMax]byte
 	b.Append(e[:utf8.EncodeRune(e[:], c)], m)
+}
+
+// AppendClean is Append in Keep mode for text the reader has already
+// cleaned: it is written as Append would write it, without being read
+// again; only its ends are looked at, for the white space held back.
+//
+// The caller guarantees that t is text clean.Append with b.Flags gives
+// back unchanged: valid UTF-8; no control character but line feed and
+// tab (no carriage return, form feed, line tabulation or next line,
+// U+0085); no line or paragraph separator (U+2028, U+2029); and, with
+// clean.Ligatures in b.Flags, no ligature (U+FB00 to U+FB06). Text that
+// breaks this is written as it is, and the block breaks the conventions;
+// built with the tag blocktextcheck, AppendClean checks t and panics. No
+// control character is removed, so Removed is not changed.
+func (b *Builder) AppendClean(t []byte) {
+	if checkClean {
+		if out, _ := clean.Append(nil, t, b.Flags); !bytes.Equal(out, t) {
+			panic("blocktext: AppendClean: text that is not clean: " + string(t))
+		}
+	}
+	i := 0
+	for i < len(t) && white(t[i]) {
+		i++
+	}
+	b.pend = append(b.pend, t[:i]...)
+	if i == len(t) {
+		return
+	}
+	j := len(t)
+	for white(t[j-1]) {
+		j--
+	}
+	b.write()
+	b.buf = append(b.buf, t[i:j]...)
+	b.pend = append(b.pend, t[j:]...)
 }
 
 // AppendString is Append for a string. The string is read in place, not
@@ -393,6 +437,111 @@ func spaceLen(t []byte, i int) int {
 	return 1
 }
 
+// CutPoint returns where to cut the text written (Text) so that the block
+// before the cut holds no more than limit bytes: at the last white space
+// past the first half of limit, else, for a word longer than that, at
+// the last character boundary at or before limit (at least one
+// character). When the text is no longer than limit, it is its length.
+func (b *Builder) CutPoint(limit int) int {
+	if len(b.buf) <= limit {
+		return len(b.buf)
+	}
+	for i := max(limit, 0); i > limit/2; i-- {
+		if white(b.buf[i]) {
+			return i
+		}
+	}
+	if n := len(charset.CutUTF8(b.buf, limit)); n > 0 {
+		return n
+	}
+	_, n := utf8.DecodeRune(b.buf)
+	return n
+}
+
+// Cut ends a block at byte at of the text written (Text), for a block too
+// long to be one block: the text before at is a block, given as Finish
+// gives one, and the text from at on stays, the start of the next block.
+// White space at the cut is trimmed from both, but as KeepTrailing and
+// KeepIndent say. A span across the cut is in both blocks, and the spans
+// still open stay open. at must be on a character boundary.
+//
+// took is how many bytes of the text the block took: at, and the white
+// space after it that the next block does not start with. A position in
+// the text that the reader holds moves back by took.
+//
+// To cut where a word starts, at a position pos the reader holds (the
+// source offset of the word is known there): when the text's last white
+// space is at pos-1, Cut(pos-1) keeps the word whole for the next block,
+// and took is pos.
+func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gofastcore.Display, took int) {
+	at = min(max(at, 0), len(b.buf))
+	// The spans of the block end at its last text before the cut: with
+	// KeepTrailing the white space there is the block's, not theirs.
+	end := at
+	for end > 0 && white(b.buf[end-1]) {
+		end--
+	}
+	b.cut = b.cut[:0]
+	for _, sp := range b.spans {
+		if sp.Start < end {
+			sp.End = min(sp.End, end)
+			b.cut = append(b.cut, sp)
+		}
+	}
+	for _, o := range b.open {
+		if o.live {
+			b.cut = b.record(b.cut, o.start, end, o.span)
+		}
+	}
+	to := at
+	for !b.KeepTrailing && to > 0 {
+		r, n := utf8.DecodeLastRune(b.buf[:to])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		to -= n
+	}
+	from := 0
+	for !b.KeepIndent && from < to {
+		r, n := utf8.DecodeRune(b.buf[from:to])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		from += n
+	}
+	text = string(b.buf[from:to])
+	spans, display = hidden.Settle(b.cut, from, to, b.buf)
+	took = at
+	for !b.KeepIndent && took < len(b.buf) {
+		r, n := utf8.DecodeRune(b.buf[took:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		took += n
+	}
+	b.buf = b.buf[:copy(b.buf, b.buf[took:])]
+	rest := b.spans[:0]
+	for _, sp := range b.spans {
+		if sp.End > took {
+			// A span across the cut starts at the next block's first
+			// text: with KeepIndent the white space before it is the
+			// block's, not the span's.
+			sp.Start, sp.End = max(sp.Start-took, 0), sp.End-took
+			for sp.Start < sp.End && white(b.buf[sp.Start]) {
+				sp.Start++
+			}
+			if sp.Start < sp.End {
+				rest = append(rest, sp)
+			}
+		}
+	}
+	b.spans = rest
+	for i := range b.open {
+		b.open[i].start = max(b.open[i].start-took, 0)
+	}
+	return text, spans, display, took
+}
+
 // Finish ends the block. It returns the text, trimmed of white space at
 // both ends (but as KeepIndent and KeepTrailing say), its spans and its display
 // reasons. Spans still open give the block the part of their text read
@@ -400,15 +549,18 @@ func spaceLen(t []byte, i int) int {
 // that a block boundary falls inside). The reasons are placed by
 // hidden.Settle: one that covers all the text is the block's, the others
 // stay on their spans, and display is every reason the block has.
+// The spans are a new slice each time, the caller's to keep.
 func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofastcore.Display) {
-	if b.KeepTrailing && len(b.pend) > 0 && (len(b.buf) > 0 || b.KeepIndent) {
-		b.buf = append(b.buf, b.pend...)
-		b.pend = b.pend[:0]
-	}
+	// The spans still open end at the text, before the white space kept
+	// after it.
 	for i := range b.open {
 		if b.open[i].live {
 			b.add(b.open[i].start, b.open[i].span)
 		}
+	}
+	if b.KeepTrailing && len(b.pend) > 0 && (len(b.buf) > 0 || b.KeepIndent) {
+		b.buf = append(b.buf, b.pend...)
+		b.pend = b.pend[:0]
 	}
 	from, to := 0, len(b.buf)
 	for !b.KeepTrailing && to > from {

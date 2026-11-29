@@ -6,6 +6,7 @@ package hidden
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/AOShei/go-fast-core"
 )
@@ -31,23 +32,7 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 	text := raw[from:to]
 	whole := all
 	for bit := gofastcore.Display(1); bit != 0 && bit <= all; bit <<= 1 {
-		if all&bit == 0 {
-			continue
-		}
-		// The reason covers the text if nothing but white space lies
-		// outside the spans that carry it.
-		at := 0
-		for _, sp := range spans {
-			if sp.Display&bit == 0 {
-				continue
-			}
-			if len(bytes.TrimSpace(text[at:sp.Start])) > 0 {
-				whole &^= bit
-				break
-			}
-			at = sp.End
-		}
-		if whole&bit != 0 && len(bytes.TrimSpace(text[at:])) > 0 {
+		if all&bit != 0 && !covers(spans, bit, text) {
 			whole &^= bit
 		}
 	}
@@ -62,4 +47,42 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 		kept = nil
 	}
 	return kept, all
+}
+
+// covers reports whether the spans that carry bit cover text, but for
+// white space. The spans may come in any order and overlap, as a builder
+// records them when they close.
+func covers(spans []gofastcore.Span, bit gofastcore.Display, text []byte) bool {
+	sorted, last := true, 0
+	for _, sp := range spans {
+		if sp.Display&bit != 0 {
+			if sp.Start < last {
+				sorted = false
+				break
+			}
+			last = sp.Start
+		}
+	}
+	var in []gofastcore.Span
+	if sorted {
+		in = spans
+	} else {
+		for _, sp := range spans {
+			if sp.Display&bit != 0 {
+				in = append(in, sp)
+			}
+		}
+		slices.SortFunc(in, func(a, b gofastcore.Span) int { return a.Start - b.Start })
+	}
+	at := 0
+	for _, sp := range in {
+		if sp.Display&bit == 0 {
+			continue
+		}
+		if sp.Start > at && len(bytes.TrimSpace(text[at:sp.Start])) > 0 {
+			return false
+		}
+		at = max(at, sp.End)
+	}
+	return len(bytes.TrimSpace(text[at:])) == 0
 }
