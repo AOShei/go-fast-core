@@ -2,6 +2,20 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.25 (schema 0.2)
+
+- **`blocktext.Builder.Pos`: where the next letter written will start in
+  `Text()`**, asked for by go-fast-xml. A reader that cuts a long text where a
+  word starts needs to know where the word's first letter lands before it
+  writes the word. That depends on whether the builder writes the white
+  space it is holding or drops it at the start of the block, a rule the
+  reader would otherwise have to repeat. `Pos` follows the builder's own
+  rule: after the white space held back, or 0 at the start of a block
+  (unless `KeepIndent`). Like any position in `Text()`, it stays true as
+  text is added, until `Cut` moves it back.
+  - `TestRandomPairs` checks it before every piece of text that starts
+    with a letter.
+
 ## v0.1.24 (schema 0.2)
 
 What go-fast-xml and go-fast-msbin asked for before moving onto

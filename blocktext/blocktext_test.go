@@ -426,3 +426,30 @@ func FuzzBuilder(f *testing.F) {
 
 // isWhite is the white space the builder writes: space, tab, line feed.
 func isWhite(c rune) bool { return c == ' ' || c == '\t' || c == '\n' }
+
+// Pos is where the next letter lands: past held white space, but at 0 at
+// the start of a block, where that white space is dropped.
+func TestPos(t *testing.T) {
+	var b Builder
+	b.AppendString("  ", Keep)
+	if p := b.Pos(); p != 0 {
+		t.Fatalf("Pos at the start = %d, want 0", p)
+	}
+	b.AppendString("ab  ", Keep)
+	if p := b.Pos(); p != 4 {
+		t.Fatalf("Pos after %q = %d, want 4", b.Text(), p)
+	}
+	b.LineBreak() // takes the spaces held: "ab\n"
+	if p := b.Pos(); p != 3 {
+		t.Fatalf("Pos after a line break = %d, want 3", p)
+	}
+	b.AppendString("c", Keep)
+	if string(b.Text()) != "ab\nc" {
+		t.Fatalf("text %q", b.Text())
+	}
+	k := Builder{KeepIndent: true}
+	k.AppendString("\t", Keep)
+	if p := k.Pos(); p != 1 {
+		t.Fatalf("Pos with KeepIndent = %d, want 1", p)
+	}
+}
