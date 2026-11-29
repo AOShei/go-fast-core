@@ -97,6 +97,7 @@ jobs:
           - ./rfc822 FuzzMIME
           - ./blocktext FuzzBuilder
           - ./blocktext FuzzPairs
+          - ./blocktext FuzzShown
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
