@@ -13,7 +13,8 @@ import (
 // and the mechanical text conventions (valid UTF-8, no control characters,
 // no unexpanded ligatures in text, trimmed non-empty block text) and
 // returns every violation found, joined with errors.Join: among them, a
-// span that starts or ends with white space. It also checks
+// span with a style or link that starts or ends with white space. It
+// also checks
 // that Part.Finish was called on every part, that the lists consumers
 // iterate are not nil, and that every Attrs["stored"], note Attrs["type"]
 // and Attrs["role"] is one of the package's values.
@@ -281,13 +282,16 @@ func (v *validator) block(b *Block, bp string) {
 			v.bad("%s: range [%d,%d) splits a UTF-8 character", sp, s.Start, s.End)
 			continue
 		}
-		// A span covers no white space at its ends, in every kind of
-		// block: the no-break spaces are white space here, as at the
-		// ends of block text.
-		first, _ := utf8.DecodeRuneInString(b.Text[s.Start:s.End])
-		last, _ := utf8.DecodeLastRuneInString(b.Text[s.Start:s.End])
-		if unicode.IsSpace(first) || unicode.IsSpace(last) {
-			v.bad("%s: range [%d,%d) starts or ends with white space", sp, s.Start, s.End)
+		// A style or a link covers no white space at its ends, in every
+		// kind of block: the no-break spaces are white space here, as at
+		// the ends of block text. Display reasons alone cover what the
+		// file declared, white space included.
+		if s.Style != 0 || s.Href != "" {
+			first, _ := utf8.DecodeRuneInString(b.Text[s.Start:s.End])
+			last, _ := utf8.DecodeLastRuneInString(b.Text[s.Start:s.End])
+			if unicode.IsSpace(first) || unicode.IsSpace(last) {
+				v.bad("%s: range [%d,%d) has a style or link and starts or ends with white space", sp, s.Start, s.End)
+			}
 		}
 	}
 	if r := b.Loc.BBox; r.X1 < r.X0 || r.Y1 < r.Y0 {

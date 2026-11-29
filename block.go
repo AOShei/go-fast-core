@@ -335,10 +335,16 @@ type Rect struct {
 // link target, or the reasons the file declares that range not shown or
 // not inked. Spans may overlap.
 //
-// A span covers at least one character, and no white space at its start
-// or its end (unicode.IsSpace, the no-break spaces included), in every
-// kind of block: white space between words is part of a span, white
-// space around it is not.
+// A span covers at least one character. A span with a style or a link
+// covers no white space at its start or its end (unicode.IsSpace, the
+// no-break spaces included), in every kind of block: white space between
+// words is part of it, white space around it is not. Display reasons
+// cover what the file declares, white space included, so that removing
+// their range gives the text the file shows: a span with display reasons
+// alone may start or end with white space, or be white space only. Where
+// a file declares a style and a reason over a range with white space at
+// its ends, they are two spans: the reasons on the range, the style on
+// the range less that white space.
 //
 // Start and End are byte offsets into the UTF-8 text, not character
 // offsets, and always fall on character boundaries. A consumer in a

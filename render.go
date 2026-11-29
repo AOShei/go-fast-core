@@ -752,10 +752,6 @@ func linkedText(b *Block, exclude Display) (string, bool) {
 		if inLink {
 			piece = linkTextEscaper.Replace(strings.ReplaceAll(piece, "\n", " "))
 		}
-		// Do not leave a double space where a passage was removed.
-		if strings.HasPrefix(piece, " ") && strings.HasSuffix(sb.String(), " ") {
-			piece = piece[1:]
-		}
 		sb.WriteString(piece)
 	}
 	// The text is walked from one boundary of a link or an excluded passage
