@@ -170,12 +170,14 @@ func TestDisplay(t *testing.T) {
 	if text, spans, d := b.Finish(); text != "all of it" || spans != nil || d != gofastcore.DisplayHidden {
 		t.Errorf("%q %+v %v", text, spans, d)
 	}
+	// Without the hidden word the block ends at "shown": the space before
+	// it is trimmed with the word gone, so it is the word's.
 	b.AppendString("shown ", Collapse)
 	h = b.Open(gofastcore.Span{Display: gofastcore.DisplayHidden})
 	b.AppendString("hidden", Collapse)
 	b.Close(h)
 	if text, spans, d := b.Finish(); text != "shown hidden" || d != gofastcore.DisplayHidden ||
-		!reflect.DeepEqual(spans, []gofastcore.Span{{Start: 6, End: 12, Display: gofastcore.DisplayHidden}}) {
+		!reflect.DeepEqual(spans, []gofastcore.Span{{Start: 5, End: 12, Display: gofastcore.DisplayHidden}}) {
 		t.Errorf("%q %+v %v", text, spans, d)
 	}
 }

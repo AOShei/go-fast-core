@@ -132,11 +132,12 @@ if err := doc.Validate(); err != nil { t.Fatal(err) }
 - **Ligature characters are written as their letters, everywhere.** The seven presentation-form ligatures U+FB00 to U+FB06 come out as `ff`, `fi`, `fl`, `ffi`, `ffl`, `st`, `st` in every piece of text a library extracts: block text, table cells, markers, part names, outline titles, alt text, and the title, subject, authors and keywords in the metadata. The output is for retrieval, and a search for "office" must find a document that spells it with U+FB01. Nothing wider is done: this is not compatibility normalization, and no other character is rewritten. Strings that identify or address something are left as the source has them: a link target, an image ID, an anchor, the source's file name. Use `Ligature`, `ExpandLigatures` or `AppendLigatures` from this package; no library keeps its own table.
 - No string contains a control character (NUL, form feed, carriage return, ...) other than `\n` and `\t`.
 - Block text is not empty and has no leading or trailing whitespace.
-- A span covers at least one character, and no white space at its start or its end, in every kind of block, code included. White space here is what Go's `unicode.IsSpace` says, at a span's ends as at a block's: the no-break space (U+00A0) and the narrow one French puts before `;` `?` `!` (U+202F) are white space, the zero-width space (U+200B) is not.
+- A span covers at least one character. A span with a style or a link covers no white space at its start or its end, in every kind of block, code included. White space here is what Go's `unicode.IsSpace` says, at a span's ends as at a block's: the no-break space (U+00A0) and the narrow one French puts before `;` `?` `!` (U+202F) are white space, the zero-width space (U+200B) is not.
+- Display reasons cover what the file declares, white space included, so that taking their ranges out of the text gives the text the file shows: where Word hides " hidden" in "Closing hidden.", the span is " hidden", and the text without it is "Closing.". Where the format collapses white space, they also cover the white space that collapsing joins or drops once the passage is gone: in HTML `a <span hidden>x</span> b` gives "a x b" with "x " hidden, as a browser shows "a b", while Word's "a " + hidden "x" + " b" shows two spaces and has "x" hidden. `blocktext` settles this for the readers built on it. One case cannot be written as ranges: white space shown that joined white space of another kind in a hidden passage (a line feed or tab), or that a hidden line break took the place of, stays as the text has it. A span with display reasons alone may start or end with white space, or be white space only. Where a style or link and a reason cover the same range with white space at its ends, they are two spans: the reason on the range, the style or link on the range less that white space.
 - Code blocks that the source declares as code are verbatim: the ligature and whitespace rules do not apply to them, because there the character is what the author typed. Code that an extractor infers from layout (PDF) has no such claim, and its ligatures are expanded like any other text.
 - Unicode normalization form is not guaranteed (normalization is not in the standard library).
 
-`Validate` enforces the rules it can check mechanically: no control characters in any string, no unexpanded ligatures in any of the text listed above (code blocks excepted), trimmed non-empty block text, and spans with no white space at their ends.
+`Validate` enforces the rules it can check mechanically: no control characters in any string, no unexpanded ligatures in any of the text listed above (code blocks excepted), trimmed non-empty block text, and styles and links with no white space at their ends.
 
 ### JSON
 
@@ -241,14 +242,14 @@ Everything a file contains is extracted, including content the file says is not 
 ### Where the reason is
 
 - **`Block.Display`** lists every reason declared anywhere in the block, so `b.Display != 0` is the only test needed.
-- **Part of a block.** When a reason applies to only a passage, a `Span` with `Display` set marks the range; for a table, a `DisplayCells` region marks the cells. A reason that appears on a span or region applies only there; one that appears on none applies to the whole block. `b.DisplayWhole()` and `b.DisplayedText(exclude)` do this arithmetic; `b.SetDisplayWhole(reasons)` declares reasons for the whole block, taking them off its spans and regions.
+- **Part of a block.** When a reason applies to only a passage, a `Span` with `Display` set marks the range; for a table, a `DisplayCells` region marks the cells. A reason that appears on a span or region applies only there; one that appears on none applies to the whole block. `b.DisplayWhole()` and `b.DisplayedText(exclude)` do this arithmetic: `DisplayedText` takes the ranges out, which gives the text the file shows, as the span covers the white space the passage takes with it (see the text conventions); `b.SetDisplayWhole(reasons)` declares reasons for the whole block, taking them off its spans and regions.
 - **`Part.Display`** marks a whole hidden sheet or slide; its blocks carry the same reasons.
 - There is no warning for content that carries a reason. Warnings are for facts about the extraction: damage, limits, unsupported features, encryption, trailing data.
 
 ```json
 {"kind": "paragraph", "display": "hidden",
  "text": "Shown one. Hidden sentence. Shown two.",
- "spans": [{"start": 11, "end": 27, "display": "hidden"}]}
+ "spans": [{"start": 11, "end": 28, "display": "hidden"}]}
 ```
 
 A reason added by a newer extractor decodes as `unknown` and is kept.

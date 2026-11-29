@@ -980,7 +980,7 @@ func TestMarkdownLinks(t *testing.T) {
 			{Start: r0, End: r0 + 3, Href: "https://example.org/a report (2026)"},
 			{Start: r0 + 4, End: r1, Style: StyleBold, Href: "https://example.org/a report (2026)"},
 			{Start: s0, End: s1, Href: "https://example.org/<x>"},
-			{Start: h0 + 1, End: h1, Display: DisplayHidden},
+			{Start: h0, End: h1, Display: DisplayHidden},
 		}},
 		{Kind: KindHeading, Level: 1, Text: "Heading link", Spans: []Span{{Start: 8, End: 12, Href: "#top"}}},
 		{Kind: KindTable, Table: &Table{HeaderRows: 1, Rows: [][]string{{"Name", "Site"}, {"Ada", "a|b"}},

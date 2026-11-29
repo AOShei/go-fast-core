@@ -65,10 +65,11 @@ func TestDisplayWholeAndDisplayedText(t *testing.T) {
 		t.Error("wholly declared block handled wrongly")
 	}
 
-	// One hidden sentence inside a paragraph.
+	// One hidden sentence inside a paragraph, with the space after it:
+	// taking the range out gives the text shown.
 	text := "Shown one. Hidden sentence. Shown two."
 	part := Block{Kind: KindParagraph, Text: text, Display: DisplayHidden,
-		Spans: []Span{{Start: 11, End: 27, Display: DisplayHidden}}}
+		Spans: []Span{{Start: 11, End: 28, Display: DisplayHidden}}}
 	if part.DisplayWhole() != 0 {
 		t.Errorf("DisplayWhole() = %v, want none", part.DisplayWhole())
 	}
@@ -200,7 +201,7 @@ func TestRenderExcludeDisplay(t *testing.T) {
 		{Kind: PartPage, Number: 1, Blocks: []Block{
 			{Kind: KindHeading, Level: 1, Text: "Report"},
 			{Kind: KindParagraph, Text: "Shown one. Hidden sentence. Shown two.", Display: DisplayHidden,
-				Spans: []Span{{Start: 11, End: 27, Display: DisplayHidden}}},
+				Spans: []Span{{Start: 11, End: 28, Display: DisplayHidden}}},
 			{Kind: KindParagraph, Text: "Scanned words.", Display: DisplayNoInk},
 			{Kind: KindTable, Display: DisplayHidden, Table: &Table{
 				HeaderRows: 1,

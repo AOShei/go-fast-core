@@ -122,6 +122,10 @@ func (b *Block) DisplayWhole() Display {
 // DisplayedText returns the block's text without the content declared
 // with one of the reasons in exclude: the empty string if such a reason
 // applies to the whole block, otherwise Text with those ranges cut out.
+// The ranges are only taken out: they cover what the file declares,
+// white space included, and the white space that the format joins or
+// drops when that content is not there, so the text left is the text
+// the file shows. It is then trimmed (but code).
 func (b *Block) DisplayedText(exclude Display) string {
 	if b.Display&exclude == 0 {
 		return b.Text
@@ -141,21 +145,14 @@ func (b *Block) DisplayedText(exclude Display) string {
 	slices.SortFunc(cuts, func(a, c [2]int) int { return a[0] - c[0] })
 
 	var sb strings.Builder
-	keep := func(piece string) {
-		// Do not leave a double space where a passage was removed.
-		if strings.HasPrefix(piece, " ") && strings.HasSuffix(sb.String(), " ") {
-			piece = piece[1:]
-		}
-		sb.WriteString(piece)
-	}
 	at := 0
 	for _, c := range cuts {
 		if c[0] > at {
-			keep(b.Text[at:c[0]])
+			sb.WriteString(b.Text[at:c[0]])
 		}
 		at = max(at, c[1])
 	}
-	keep(b.Text[at:])
+	sb.WriteString(b.Text[at:])
 	if b.Kind == KindCode {
 		return sb.String()
 	}

@@ -15,11 +15,21 @@ import (
 
 // Settle turns the spans collected while a paragraph was read into the
 // spans and display reasons of its block. The spans are moved to the
-// trimmed text, raw[from:to], less white space at their ends
-// (unicode.IsSpace, as the model asks of a span), and a span that covers
-// white space only is dropped, its reasons with it. A reason that covers all of the text becomes
-// a reason of the whole block, which is how the model says it; one that
-// covers part stays on its spans.
+// trimmed text, raw[from:to], and cut to it. Then, as the model asks of
+// a span:
+//   - a span with no display reason covers no white space at its ends
+//     (unicode.IsSpace): it is trimmed of it, and dropped if nothing is
+//     left;
+//   - a span with display reasons keeps its range, white space included:
+//     it covers what the file declared, so that removing it gives the
+//     text the file shows;
+//   - a span with display reasons and a style or link whose range has
+//     white space at its ends is two: the reasons on the range, and the
+//     style and link on the range trimmed (dropped if nothing is left).
+//
+// A reason that covers all of the text becomes a reason of the whole
+// block, which is how the model says it; one that covers part stays on
+// its spans.
 func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore.Span, gofastcore.Display) {
 	if len(collected) == 0 {
 		return nil, 0
@@ -28,8 +38,23 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 	text := raw[from:to]
 	spans := make([]gofastcore.Span, 0, len(collected))
 	for _, sp := range collected {
-		sp.Start, sp.End = edges(text, max(sp.Start, from)-from, min(sp.End, to)-from)
-		if sp.Start < sp.End {
+		start, end := max(sp.Start, from)-from, min(sp.End, to)-from
+		if start >= end {
+			continue
+		}
+		in, out := edges(text, start, end)
+		switch {
+		case sp.Display == 0:
+			start, end = in, out
+		case sp.Style == 0 && sp.Href == "" || in == start && out == end:
+		default:
+			spans = append(spans, gofastcore.Span{Start: start, End: end, Display: sp.Display})
+			all |= sp.Display
+			sp.Display = 0
+			start, end = in, out
+		}
+		if start < end {
+			sp.Start, sp.End = start, end
 			spans = append(spans, sp)
 			all |= sp.Display
 		}

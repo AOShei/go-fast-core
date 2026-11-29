@@ -323,7 +323,7 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 }
 
 // checkPiece checks a block that Cut or Finish gave: valid, trimmed but as the
-// builder keeps its ends, and no span with white space at an end.
+// builder keeps its ends, and no style or link with white space at an end.
 func checkPiece(q piece, indent, trailing bool, flags clean.Flags) string {
 	if q.text == "" {
 		if len(q.spans) > 0 {
@@ -348,7 +348,7 @@ func checkPiece(q piece, indent, trailing bool, flags clean.Flags) string {
 		return fmt.Sprintf("%q %+v: %v", q.text, q.spans, err)
 	}
 	for _, s := range q.spans {
-		if t := q.text[s.Start:s.End]; strings.TrimFunc(t, unicode.IsSpace) != t {
+		if t := q.text[s.Start:s.End]; (s.Style != 0 || s.Href != "") && strings.TrimFunc(t, unicode.IsSpace) != t {
 			return fmt.Sprintf("%q %+v: span %q has white space at an end", q.text, q.spans, t)
 		}
 	}
@@ -375,7 +375,9 @@ func marks(blocks []piece) []string {
 			display := whole
 			for _, s := range q.spans {
 				if s.Start <= i && i < s.End {
-					hrefs = append(hrefs, s.Href)
+					if s.Href != "" {
+						hrefs = append(hrefs, s.Href)
+					}
 					style |= s.Style
 					display |= s.Display
 				}

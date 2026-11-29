@@ -4,35 +4,66 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## v0.1.26 (schema 0.2)
 
-One meaning of white space for a block and its spans, now checked by
-`Validate` in every library, and what a review of the tests against
+One meaning of white space for a block and its spans, checked by
+`Validate` in every library; text without the content a file hides that
+is the text the file shows; and what a review of the tests against
 `blocktext`'s documentation found. Reported by go-fast-xml: a span could
 start or end with a no-break space, which French puts before `:` `;` `?`
 `!`.
 
-- **A span covers no white space at its ends, as `unicode.IsSpace` reads
-  it, the no-break spaces included.** Block ends were already trimmed of
-  `unicode.IsSpace`, and `Validate` already checked block text with it.
-  Span ends were trimmed only of the space, tab and line feed the builder
-  writes, so a no-break space (U+00A0), the narrow one (U+202F) or another
-  Unicode space at a span's end stayed in the span.
-  - `blocktext`: a span's ends skip any of them when it closes, in `Cut`,
-    and for a span carried past a `Cut`; a span over them only is dropped;
-    two spans with only such white space between them join; `OpenText`
-    gives the text less white space at both its ends, as `Close` would
-    give the span.
+- **A style or link covers no white space at its ends, as
+  `unicode.IsSpace` reads it, the no-break spaces included.** Block ends
+  were already trimmed of `unicode.IsSpace`, and `Validate` already
+  checked block text with it. Span ends were trimmed only of the space,
+  tab and line feed the builder writes, so a no-break space (U+00A0), the
+  narrow one (U+202F) or another Unicode space at a span's end stayed in
+  the span.
+  - `blocktext`: a span with no display reason skips any of them at its
+    ends when it closes, in `Cut`, and for a span carried past a `Cut`; a
+    span over them only is dropped; two spans with only such white space
+    between them join; `OpenText` gives the text less white space at both
+    its ends, as `Close` would give such a span.
   - What does not change: a no-break space is still text where white
     space is collapsed, held back or cut at. `CutPoint` never cuts at one,
     and `Space` does not take one for white space. The zero-width space
     (U+200B) is not white space to `unicode.IsSpace`, and stays a letter.
-  - `hidden.Settle` trims the spans it is given the same way, and drops a
-    span left empty with its reasons: go-fast-ooxml and go-fast-msbin,
-    which collect spans run by run and give them to `Settle`, keep the
-    rule without code of their own. For spans from `blocktext` it changes
-    nothing.
-- **`Validate` checks it:** a span that starts or ends with white space
-  (`unicode.IsSpace`), in any kind of block, code included, is an error.
-  The rule is in `Span`'s documentation and the README's text conventions.
+- **Display reasons cover what the file declares, white space included,
+  and taking their ranges out of the text gives the text the file
+  shows.** Before, a span with display reasons was trimmed like a style,
+  and `DisplayedText` kept one space where taking a passage out left two.
+  Neither is right for every format: where Word hides " hidden" in
+  "Closing hidden.", the file shows "Closing.", and the text without it
+  was "Closing ."; where Word shows "a " and " b" around a hidden "x", it
+  shows two spaces, and the text without it had one; where HTML has the
+  same, a browser shows one.
+  - `blocktext`: a span with display reasons covers the white space
+    written while it is open. For a block with such a span, the builder
+    also builds the text as it would be without their content, given what
+    it is given while none is open, and `Finish` and `Cut` compare the
+    two: white space that collapsing joins or drops once the content is
+    gone (the space either side of a passage in HTML, white space at the
+    end of the block, a line end that acted on text hidden) goes to the
+    spans, and white space shown that they held is taken off them, or a
+    span is cut in two around it. Taking the ranges out then gives that
+    text exactly, in every mode, but in one case the model cannot
+    express: white space shown that joined white space of another kind
+    in a hidden passage (a line feed or tab), or that a hidden line break
+    took the place of, is shown as the text has it. A block with no span
+    with display reasons costs nothing more.
+  - `hidden.Settle` keeps the range of a span with display reasons, white
+    space included, and a span over white space only. A style or link on
+    the same span, when the range has white space at its ends, becomes a
+    span of its own, trimmed. go-fast-ooxml and go-fast-msbin, which
+    collect spans run by run and give them to `Settle`, get both rules
+    without code of their own.
+  - `DisplayedText` and the renderers only take the ranges out, and trim
+    the text but for code; the rule that kept one space where two were
+    left is gone.
+- **`Validate` checks it:** a span with a style or link that starts or
+  ends with white space (`unicode.IsSpace`), in any kind of block, code
+  included, is an error. A span with display reasons only may start or
+  end with white space, or be white space only. The rules are in
+  `Span`'s documentation and the README's text conventions.
 - **The Markdown renderer writes one link for one link's spans a space
   apart,** as it did for spans that touch: a link whose text changes style
   at a space ("the" plain, "[annual] report" bold) is two spans, and was
@@ -51,19 +82,32 @@ start or end with a no-break space, which French puts before `:` `;` `?`
   construction and could not see this. They now use `unicode.IsSpace`, as
   `Validate` does, and the random input has no-break, narrow no-break and
   ideographic spaces. With the old builder, `TestRandom`, `TestRandomPairs`
-  and `FuzzBuilder` fail at once. New tests: `TestSpanUnicodeSpace` (the
-  cases go-fast-xml found), `TestValidateSpanEnds`, `TestLineEnds` (each
-  line end in each mode), `TestResetEmpty`, `TestCloseTwice`,
+  and `FuzzBuilder` fail at once. `TestShownText` and `FuzzShown` build
+  each random block twice, with its hidden content in spans and without
+  it, in every mode, with cuts and with both reasons, and check that
+  taking the ranges out of the one gives the other; in the case the model
+  cannot express, that only white space differs. New tests besides:
+  `TestShownCases` (the cases above), `TestSpanUnicodeSpace` (the cases
+  go-fast-xml found), `TestValidateSpanEnds`, `TestLineEnds` (each line
+  end in each mode), `TestResetEmpty`, `TestCloseTwice`,
   `TestCloseAfterReset`, `TestCutPointNoBreak`, and `Settle` cases.
 - **Measured.** With go-fast-html, go-fast-odf, go-fast-rtf and
-  go-fast-email on this and on their own pins, with spans on: one of
-  937 dev files changes (a Russian Wikipedia page saved as MHTML, whose
-  18 citation blocks had a hidden span over a lone no-break space; the
-  spans and the blocks' `hidden` reason are gone, as for a hidden span
-  over a lone space), and none of 315 held-out files. The test suites of
-  every go-fast library, as their working trees stood on 2026-11-29, and
-  of the go-fast command pass on this core but go-fast-ooxml's, whose
-  expected spans had white space at their ends.
+  go-fast-email on this and on v0.1.25, with spans on: 4 of 937 dev files
+  change, all in go-fast-html and in spans only. Each is a hidden passage
+  at the end of a block (cookie notices, dropdown help) that now covers
+  the line break before it, which the block drops once the passage is
+  gone; the text without hidden content is the same. One of 315
+  held-out files changes. The Russian Wikipedia page whose hidden spans
+  over a lone no-break space the first version of this release dropped
+  does not change: those spans are what the file hides. The test suites
+  of go-fast-pdf, go-fast-xml, go-fast-email and the go-fast command pass
+  on this core as their working trees stood on 2026-11-29; in
+  go-fast-ooxml, go-fast-msbin, go-fast-html, go-fast-odf and go-fast-rtf,
+  tests whose expected spans the rules change fail (2, 1, 2, 4 and 1).
+  Time, by CPU in one process, five passes, against the first version
+  of this release: go-fast-html's 14 dev files with hidden content take
+  about 3% more (0.200 s against 0.194 s on average); all 67 of its HTML
+  and MHTML dev files are within the noise (0.266 s against 0.258 s).
 
 ## v0.1.25 (schema 0.2)
 
