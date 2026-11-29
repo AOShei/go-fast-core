@@ -144,7 +144,7 @@ func FuzzPairs(f *testing.F) {
 // cleanPieces are text that clean.Append gives back unchanged, with
 // white space at their ends and inside; the ligature only without
 // clean.Ligatures.
-var cleanPieces = []string{"a", "b c", "\tx", "y\n", " ", "\n\t ", string(rune(0xE9)), string(rune(0x20AC)) + " " + string(rune(0x20AC)), string(rune(0x1F600)) + "\t", string(rune(0xFB01))}
+var cleanPieces = []string{"a", "b c", "\tx", "y\n", " ", "\n\t ", string(rune(0xE9)), string(rune(0x20AC)) + " " + string(rune(0x20AC)), string(rune(0x1F600)) + "\t", string(rune(0xFB01)), nbsp + "x", "y" + nnbsp, nbsp}
 
 type piece struct {
 	text    string
@@ -348,7 +348,7 @@ func checkPiece(q piece, indent, trailing bool, flags clean.Flags) string {
 		return fmt.Sprintf("%q %+v: %v", q.text, q.spans, err)
 	}
 	for _, s := range q.spans {
-		if t := q.text[s.Start:s.End]; strings.TrimFunc(t, isWhite) != t {
+		if t := q.text[s.Start:s.End]; strings.TrimFunc(t, unicode.IsSpace) != t {
 			return fmt.Sprintf("%q %+v: span %q has white space at an end", q.text, q.spans, t)
 		}
 	}

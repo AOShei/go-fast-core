@@ -305,7 +305,13 @@ var letters = []string{"a", "b", string(rune(0xE9)), string(rune(0x20AC)), strin
 
 // controls are removed by cleaning: they are no letters of a span.
 var controls = []string{"\x01", string(rune(0x96)), "a\x02b"}
-var spaces = []string{" ", "  ", "\t", "\n", "\r\n", " \n "}
+
+// spaces are white space: what the builder collapses or keeps (space,
+// tab, line ends), and what it writes as text but is white space at the
+// ends of a block or a span (no-break spaces, the ideographic space).
+var spaces = []string{" ", "  ", "\t", "\n", "\r\n", " \n ", nbsp, nnbsp, " " + nbsp + " ", string(rune(0x3000))}
+
+var nbsp, nnbsp = string(rune(0xA0)), string(rune(0x202F))
 
 func randomBlock(r *rand.Rand, seed int) string {
 	var b Builder
@@ -391,7 +397,7 @@ func randomBlock(r *rand.Rand, seed int) string {
 		}
 	}
 	for _, s := range spans {
-		if t := text[s.Start:s.End]; strings.TrimFunc(t, isWhite) != t {
+		if t := text[s.Start:s.End]; strings.TrimFunc(t, unicode.IsSpace) != t {
 			return fmt.Sprintf("%d: %s\n%q %+v: span %q has white space at an end", seed, log.String(), text, spans, t)
 		}
 	}
@@ -424,9 +430,6 @@ func FuzzBuilder(f *testing.F) {
 	})
 }
 
-// isWhite is the white space the builder writes: space, tab, line feed.
-func isWhite(c rune) bool { return c == ' ' || c == '\t' || c == '\n' }
-
 // Pos is where the next letter lands: past held white space, but at 0 at
 // the start of a block, where that white space is dropped.
 func TestPos(t *testing.T) {
@@ -451,5 +454,61 @@ func TestPos(t *testing.T) {
 	k.AppendString("\t", Keep)
 	if p := k.Pos(); p != 1 {
 		t.Fatalf("Pos with KeepIndent = %d, want 1", p)
+	}
+}
+
+// A no-break space is text where white space is collapsed, held back or
+// cut, but white space at a span's ends, as at a block's: the cases
+// go-fast-xml found, French text putting one before ":" ";" "?" "!".
+func TestSpanUnicodeSpace(t *testing.T) {
+	type step struct {
+		text string
+		bold bool
+	}
+	cases := []struct {
+		name  string
+		steps []step
+		text  string
+		spans []gofastcore.Span
+	}{
+		{"ends with one", []step{{"No:" + nbsp, true}, {"The", false}}, "No:" + nbsp + "The", []gofastcore.Span{span(0, 3, bold)}},
+		{"starts with one", []step{{"a", false}, {nbsp + "x", true}}, "a" + nbsp + "x", []gofastcore.Span{span(3, 4, bold)}},
+		{"one alone", []step{{"a", false}, {nbsp, true}, {"b", false}}, "a" + nbsp + "b", nil},
+		{"two one apart", []step{{"Prix", true}, {nbsp, false}, {"TTC", true}}, "Prix" + nbsp + "TTC", []gofastcore.Span{span(0, 9, bold)}},
+		{"narrow, before !", []step{{"Oui" + nnbsp, true}, {"!", false}}, "Oui" + nnbsp + "!", []gofastcore.Span{span(0, 3, bold)}},
+		{"ends the block", []step{{"fin" + nbsp, true}}, "fin", []gofastcore.Span{span(0, 3, bold)}},
+	}
+	for _, c := range cases {
+		var b Builder
+		for _, s := range c.steps {
+			if s.bold {
+				h := b.Open(bold)
+				b.AppendString(s.text, Collapse)
+				if got, want := string(b.OpenText(h)), strings.TrimFunc(s.text, unicode.IsSpace); got != want {
+					t.Errorf("%s: OpenText %q, want %q", c.name, got, want)
+				}
+				b.Close(h)
+			} else {
+				b.AppendString(s.text, Collapse)
+			}
+		}
+		text, spans, _ := b.Finish()
+		if text != c.text || !reflect.DeepEqual(spans, c.spans) {
+			t.Errorf("%s: %q %+v, want %q %+v", c.name, text, spans, c.text, c.spans)
+		}
+	}
+	// A span across a cut, with a no-break space after the cut, starts at
+	// the next block's first letter.
+	var b Builder
+	h := b.Open(bold)
+	b.AppendString("ab "+nbsp+"cd", Collapse)
+	b.Close(h)
+	_, spans, _, took := b.Cut(2)
+	if want := []gofastcore.Span{span(0, 2, bold)}; !reflect.DeepEqual(spans, want) {
+		t.Errorf("cut: spans %+v, want %+v", spans, want)
+	}
+	text, spans, _ := b.Finish()
+	if want := []gofastcore.Span{span(0, 2, bold)}; text != "cd" || !reflect.DeepEqual(spans, want) || took != 5 {
+		t.Errorf("after the cut: %q %+v took %d, want %q %+v took 5", text, spans, took, "cd", want)
 	}
 }

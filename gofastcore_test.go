@@ -976,11 +976,11 @@ func TestMarkdownLinks(t *testing.T) {
 	d := New("x")
 	d.Parts = append(d.Parts, Part{Kind: PartBody, Number: 1, Blocks: []Block{
 		{Kind: KindParagraph, Text: text, Display: DisplayHidden, Spans: []Span{
-			// One link in two spans, bold in the middle.
-			{Start: r0, End: r0 + 4, Href: "https://example.org/a report (2026)"},
+			// One link in two spans, bold in the middle, a space apart.
+			{Start: r0, End: r0 + 3, Href: "https://example.org/a report (2026)"},
 			{Start: r0 + 4, End: r1, Style: StyleBold, Href: "https://example.org/a report (2026)"},
 			{Start: s0, End: s1, Href: "https://example.org/<x>"},
-			{Start: h0, End: h1, Display: DisplayHidden},
+			{Start: h0 + 1, End: h1, Display: DisplayHidden},
 		}},
 		{Kind: KindHeading, Level: 1, Text: "Heading link", Spans: []Span{{Start: 8, End: 12, Href: "#top"}}},
 		{Kind: KindTable, Table: &Table{HeaderRows: 1, Rows: [][]string{{"Name", "Site"}, {"Ada", "a|b"}},
@@ -1105,5 +1105,38 @@ func TestExtractChildKeys(t *testing.T) {
 	doc := opts.ExtractChild(context.Background(), "a.docx", "", strings.NewReader("x"), 1)
 	if len(got) != 1 || got[0] != key || len(doc.Warnings) != 1 || doc.Warnings[0].Code != WarnChildEncrypted {
 		t.Errorf("keys %v; warnings %+v", got, doc.Warnings)
+	}
+}
+
+// A span covers no white space at its ends, the no-break spaces included,
+// in every kind of block; white space inside it is its own.
+func TestValidateSpanEnds(t *testing.T) {
+	nbsp, nnbsp := string(rune(0xA0)), string(rune(0x202F))
+	for _, c := range []struct {
+		kind  Kind
+		text  string
+		start int
+		end   int
+		ok    bool
+	}{
+		{KindParagraph, "No:" + nbsp + "The", 0, 3, true},
+		{KindParagraph, "No:" + nbsp + "The", 0, 5, false},
+		{KindParagraph, "a" + nbsp + "x", 1, 4, false},
+		{KindParagraph, "Oui" + nnbsp + "!", 0, 6, false},
+		{KindParagraph, "a b", 0, 2, false},
+		{KindParagraph, "a b", 1, 3, false},
+		{KindParagraph, "a\tb", 0, 3, true},
+		{KindParagraph, "Prix" + nbsp + "TTC", 0, 9, true},
+		{KindParagraph, "a" + string(rune(0x200B)), 0, 4, true}, // the zero-width space is not white space
+		{KindCode, "  x", 0, 3, false},
+		{KindCode, "  x", 2, 3, true},
+	} {
+		d := New("test")
+		p := Part{Kind: PartBody, Number: 1, Blocks: []Block{{Kind: c.kind, Text: c.text, Spans: []Span{{Start: c.start, End: c.end, Style: StyleBold}}}}}
+		p.Finish()
+		d.Parts = append(d.Parts, p)
+		if err := d.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s %q [%d,%d): %v, want ok %v", c.kind, c.text, c.start, c.end, err, c.ok)
+		}
 	}
 }

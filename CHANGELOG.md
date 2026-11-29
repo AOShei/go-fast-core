@@ -2,6 +2,69 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.26 (schema 0.2)
+
+One meaning of white space for a block and its spans, now checked by
+`Validate` in every library, and what a review of the tests against
+`blocktext`'s documentation found. Reported by go-fast-xml: a span could
+start or end with a no-break space, which French puts before `:` `;` `?`
+`!`.
+
+- **A span covers no white space at its ends, as `unicode.IsSpace` reads
+  it, the no-break spaces included.** Block ends were already trimmed of
+  `unicode.IsSpace`, and `Validate` already checked block text with it.
+  Span ends were trimmed only of the space, tab and line feed the builder
+  writes, so a no-break space (U+00A0), the narrow one (U+202F) or another
+  Unicode space at a span's end stayed in the span.
+  - `blocktext`: a span's ends skip any of them when it closes, in `Cut`,
+    and for a span carried past a `Cut`; a span over them only is dropped;
+    two spans with only such white space between them join; `OpenText`
+    gives the text less white space at both its ends, as `Close` would
+    give the span.
+  - What does not change: a no-break space is still text where white
+    space is collapsed, held back or cut at. `CutPoint` never cuts at one,
+    and `Space` does not take one for white space. The zero-width space
+    (U+200B) is not white space to `unicode.IsSpace`, and stays a letter.
+  - `hidden.Settle` trims the spans it is given the same way, and drops a
+    span left empty with its reasons: go-fast-ooxml and go-fast-msbin,
+    which collect spans run by run and give them to `Settle`, keep the
+    rule without code of their own. For spans from `blocktext` it changes
+    nothing.
+- **`Validate` checks it:** a span that starts or ends with white space
+  (`unicode.IsSpace`), in any kind of block, code included, is an error.
+  The rule is in `Span`'s documentation and the README's text conventions.
+- **The Markdown renderer writes one link for one link's spans a space
+  apart,** as it did for spans that touch: a link whose text changes style
+  at a space ("the" plain, "[annual] report" bold) is two spans, and was
+  two links.
+- **`Close` of a span already closed, or forgotten by `Reset`, does
+  nothing.** It meant to, but the first `Close` takes closed spans off the
+  end of the list, and a second one indexed past it and panicked.
+- **Documentation made exact:** in `KeepLineEnds` a form feed is
+  collapsed like a space, not a line end (CSS collapses it), which the
+  `Mode` documentation did not say; `Append`'s documentation said "line and
+  page separators as line feeds", which holds only in `Keep`; `CutPoint`'s
+  "white space" is a space, tab or line feed.
+- **Tests check the rules by the model's definition, not the code's.**
+  The span checks of the random tests used their own copy of the builder's
+  three white space characters, so they agreed with the code by
+  construction and could not see this. They now use `unicode.IsSpace`, as
+  `Validate` does, and the random input has no-break, narrow no-break and
+  ideographic spaces. With the old builder, `TestRandom`, `TestRandomPairs`
+  and `FuzzBuilder` fail at once. New tests: `TestSpanUnicodeSpace` (the
+  cases go-fast-xml found), `TestValidateSpanEnds`, `TestLineEnds` (each
+  line end in each mode), `TestResetEmpty`, `TestCloseTwice`,
+  `TestCloseAfterReset`, `TestCutPointNoBreak`, and `Settle` cases.
+- **Measured.** With go-fast-html, go-fast-odf, go-fast-rtf and
+  go-fast-email on this and on their own pins, with spans on: one of
+  937 dev files changes (a Russian Wikipedia page saved as MHTML, whose
+  18 citation blocks had a hidden span over a lone no-break space; the
+  spans and the blocks' `hidden` reason are gone, as for a hidden span
+  over a lone space), and none of 315 held-out files. The test suites of
+  every go-fast library, as their working trees stood on 2026-11-29, and
+  of the go-fast command pass on this core but go-fast-ooxml's, whose
+  expected spans had white space at their ends.
+
 ## v0.1.25 (schema 0.2)
 
 - **`blocktext.Builder.Pos`: where the next letter written will start in
