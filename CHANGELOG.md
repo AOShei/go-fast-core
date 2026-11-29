@@ -2,6 +2,58 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.27 (schema 0.2)
+
+Speed only: `blocktext` costs a block with no span with display reasons
+what the white space rule of v0.1.26 costs it, and nothing for the
+display spans it does not have. The output does not change. Reported by
+go-fast-xml (`XML_TO_CORE_BLOCKTEXT_SPEED.md`), and by go-fast-html's
+worst-case test, which went over its limit on a slow runner.
+
+- **v0.1.26 said a block with no display span costs nothing more. It
+  was not so.** The code for display spans made `blocktext`'s small
+  functions (`write`, `Open`, `hold`, `add`, `blank`, `Space`) too large
+  for the compiler to inline, and `Finish` and `hidden.Settle` did work
+  for every span that only spans with display reasons or white space at
+  their ends need. go-fast-xml measured 0.4 % more instructions on its
+  dev files; go-fast-html's case of 64 formatting elements reopened in
+  every paragraph took 80 % more.
+- **What changes, inside:**
+  - a block that opens no span with display reasons makes one test per
+    write for them; `Open` only counts such a span, and the text shown
+    starts at the next write (the text is the same until then);
+  - `write`, `Open` and `space` inline again: the white space held back
+    at the start of a block is dropped by `write` itself, as spans
+    opened there, and those with display reasons closed there, start
+    and end at 0 (where `Pos` is). `Space`, `LineBreak` and `Break`
+    called by a reader stay a call each, as they must give the text
+    shown what they are given; the spaces `Append` collapses go through
+    the inlined `space`;
+  - a span is passed by pointer when it is recorded; trimming its ends
+    looks at a table for ASCII and decodes only beyond it, and is not
+    done for a span that starts and ends with a letter, in `blocktext`
+    and in `hidden.Settle`; spans with display reasons are joined only
+    in a block that had one;
+  - `release`, which keeps spans with display reasons true as the white
+    space held back changes, starts from the last such span recorded
+    and stops at once in a block with none.
+- **CI checks it:** a step builds `blocktext` with `-gcflags=-m` (Go
+  1.25) and fails if `write`, `space`, `lastSpace`, `follow`, `Open`,
+  `Pos`, `white` or `edgeSpace` no longer inlines.
+- **Measured.** Instructions per input byte, through the hardware
+  counter, go-fast-html over its 67 HTML and MHTML dev files, spans on:
+  on the 53 files with no hidden content, 14.15 (v0.1.25: 14.08; the
+  white space rule alone, #43: 14.15; v0.1.26: 14.20); on the 14 with
+  hidden content, 25.86 (v0.1.25: 25.69; #43: 25.76; v0.1.26: 25.92);
+  the 64 reopened formatting elements, 3,808 (v0.1.25: 3,450; #43:
+  5,356; v0.1.26: 6,216). Under `-race`, go-fast-html's worst-case test
+  of them takes what it took on v0.1.24 (7.7 to 7.9 s against 7.2 to
+  7.7 s). The output of go-fast-html, go-fast-odf and go-fast-rtf is the
+  same as on v0.1.26 for every corpus file (10,313 dev, 3,414
+  held-out), and their test suites pass. Fuzzing found nothing:
+  `FuzzShown` 157.2M inputs, `FuzzPairs` 95.2M and `FuzzBuilder` 179.0M,
+  5 minutes each.
+
 ## v0.1.26 (schema 0.2)
 
 One meaning of white space for a block and its spans, checked by
