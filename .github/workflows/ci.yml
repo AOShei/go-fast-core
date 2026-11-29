@@ -54,6 +54,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: go test -short -tags xmlscanpoison ./xmlscan/ ./opc/
 
+      # The blocktextcheck tag makes AppendClean check that the text it
+      # is given is clean, and panic if not.
+      - name: Test, blocktextcheck
+        if: matrix.os == 'ubuntu-latest'
+        run: go test -short -tags blocktextcheck ./blocktext/
+
       - name: Test, 32-bit
         if: matrix.os == 'ubuntu-latest'
         run: GOARCH=386 go test -short ./...
@@ -90,6 +96,7 @@ jobs:
           - ./rfc822 FuzzBody
           - ./rfc822 FuzzMIME
           - ./blocktext FuzzBuilder
+          - ./blocktext FuzzPairs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

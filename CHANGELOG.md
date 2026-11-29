@@ -4,6 +4,66 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## v0.1.24 (schema 0.2)
 
+What go-fast-xml and go-fast-msbin asked for before moving onto
+`blocktext`, the tab fix go-fast-ooxml reported, and two faults the new
+random test found.
+
+- **`blocktext.Cut` and `CutPoint`: a block too long cut in two, its spans
+  kept,** for go-fast-xml, whose own builder does it (`SplitAt`,
+  `SplitWord`, `cutSpans`).
+  - `Cut(at)` gives the text before byte `at` as a block, as `Finish` gives
+    one, and keeps the text from `at` on as the start of the next. White
+    space at the cut is trimmed from both, but as `KeepTrailing` and
+    `KeepIndent` say. A span across the cut is in both blocks; spans still
+    open stay open. It returns `took`, how many bytes the block took: a
+    position the reader holds in `Text()` moves back by that much.
+  - `CutPoint(limit)` is where to cut so the block holds no more than
+    `limit` bytes: at the last white space past the first half of `limit`,
+    else at the last character boundary at or before it, as go-fast-xml's
+    `SplitAt` cuts.
+  - To cut where a word starts (go-fast-xml's `SplitWord`): when the
+    text's last white space is at `pos-1`, `Cut(pos-1)` keeps the word for
+    the next block, and `took` is `pos`.
+- **`blocktext.AppendClean`: `Append` in `Keep` mode for text the reader
+  has already cleaned,** for go-fast-msbin's Word reader, which cleans
+  text in its own loop: `Append` read it again, and moving onto the
+  builder cost its Word batch about 14%; with this append in a scratch
+  copy of core, about 1 to 2%, with the same output (go-fast-msbin's
+  figures). Only the ends of the text are looked at, for the white space
+  held back.
+  - The caller guarantees that the text is what `clean.Append` with the
+    builder's flags gives back unchanged: valid UTF-8; no control
+    character but line feed and tab (no carriage return, form feed, line
+    tabulation or next line); no line or paragraph separator; and, with
+    `clean.Ligatures`, no ligature. `Removed` is not changed.
+  - Built with the tag `blocktextcheck`, `AppendClean` checks the text and
+    panics if it is not clean. Core's CI runs the `blocktext` tests with
+    it.
+- **`hidden.Settle` takes spans in any order.** It read the spans that
+  carry a reason in order, and two that overlapped, or came out of order,
+  made it slice backwards and panic: two spans with the same reason, the
+  inner closed first and starting where the outer does, as
+  `blocktext.Builder` records them when they close. The spans of each
+  reason are now sorted when they are not in order, and overlapping ones
+  are read as one. Wherever the old code did not panic, the result is the
+  same.
+  - go-fast-html, go-fast-odf and go-fast-rtf do not reach it: each
+    closes a span with a reason before it opens the next. A reader that
+    nests such spans would have.
+- **`blocktext`: with `KeepTrailing`, a span still open at `Finish` ends
+  at its text.** `Finish` wrote the white space kept at the end before it
+  closed the spans still open, so they covered it.
+- **`Finish` says that its spans are a new slice, the caller's to keep**
+  (go-fast-msbin asked).
+- **Tests.** `TestRandomPairs` and `FuzzPairs` run random operations on
+  two builders: one appends clean text with `Append`, the other with
+  `AppendClean`, and they must give the same, byte for byte; or one is cut
+  at random places, and each letter must then have the same spans, style
+  and display reasons in both. Their spans carry styles and display
+  reasons, which `TestRandom`'s did not: that is how the two faults above
+  were found. Each block is checked as valid, trimmed but as the builder
+  keeps its ends, and with no span that has white space at an end.
+  `hidden` has its first tests.
 - **`blocktext`: a span no longer starts with a tab.** A span opened
   before white space kept as written (`Keep`) skipped spaces and line
   feeds at its start but not a tab: bold "\tbold" after "a" covered
