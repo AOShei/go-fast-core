@@ -2,10 +2,55 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased (schema 0.2)
+## v0.1.28 (schema 0.2)
 
-Documentation only; no code changes.
+Three things go-fast-ooxml reported (`OOXML_TO_CORE_V0_1_27.md`): a
+hidden line break lost the white space shown before it; every library
+joined a note's paragraphs with its own copy of the rule for hidden
+lines; and `Append` was slower than cleaning first on text beyond ASCII.
+With corrections of earlier statements and of stale documentation.
 
+- **A line break inside a span with display reasons keeps the white
+  space held before it,** and the line feed is the span's. `LineBreak`
+  drops the spaces before a break, as a line end does; when the break is
+  hidden, they are shown and it is not. Word's "four ", a hidden `w:br`
+  and "five." gave "four\nfive." with no span, which showed a line break
+  where Word shows "four five."; it is "four \nfive." with the line
+  feed hidden. "one ", hidden `w:br` and "two", " three." gives "one
+  \ntwo three.", "\ntwo" hidden, which shows "one  three." as Word
+  does. `LineEnd` and `Break` do the same. The case v0.1.26 named as one
+  ranges cannot give, a hidden line break that took the place of white
+  space shown, is gone with it; a space shown that joins a line feed or
+  tab the file hides is the one left.
+- **`blocktext.Lines` joins lines into one block,** a line feed between
+  two: the paragraphs of a note, comment, footnote, header or cell, a
+  title of several paragraphs, a table written as lines. `Add(label,
+  text, spans, whole)` takes a line, its label (a list marker), its spans
+  in any order and overlapping (a ruby's base and guide), and the reasons
+  that hold for all of it; `Finish` gives the text, trimmed, with spans
+  placed by `hidden.Settle`. A line hidden whole covers the line break
+  that sets it apart, the one before it or for the first line the one
+  after it, so that taking the spans out leaves no empty line, where
+  each library's own joining left one. go-fast-odf, go-fast-rtf and
+  go-fast-ooxml each had a copy of this joining; they move to `Lines`.
+- **`Append` cleans a run of words at once,** single spaces between
+  them included, where it cleaned word by word; a run in which cleaning
+  removes a character (a control character) is still read a word at a
+  time, as the spaces around it depend on it. In `Keep` mode it is
+  `clean.Append` and `AppendClean`, one pass over the text, which give
+  the same text (`TestAppendKeep`). Instructions per byte of prose,
+  against v0.1.27: in `Keep` mode 37 % fewer for English, 49 % for
+  French and 32 % for Russian, the same as cleaning first and calling
+  `AppendClean`; in `Collapse` mode 1 %, 27 % and 12 % fewer. The output
+  does not change (`TestAppendRunAtOnce`, `TestAppendKeep`).
+- **Measured.** go-fast-html, go-fast-odf and go-fast-rtf give the same
+  output on this core as on their released pins for every corpus file
+  (10,313 dev, 3,414 held-out, spans on): none has a hidden line break
+  after white space shown. Their test suites pass, and so do those of
+  go-fast-pdf, go-fast-ooxml, go-fast-msbin and go-fast-xml as their
+  working trees stood on 2026-11-29. Fuzzing found nothing: `FuzzShown`
+  159.1M inputs, `FuzzPairs` 96.4M and `FuzzBuilder` 176.9M, 5 minutes
+  each.
 - **Two statements of earlier releases corrected** (marked "Corrected"
   in their sections): v0.1.27's cost for a block with no display span,
   which go-fast-xml measured about 0.2 % above the white space rule's

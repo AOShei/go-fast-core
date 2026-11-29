@@ -1,0 +1,92 @@
+package blocktext
+
+import (
+	"math/rand/v2"
+	"strings"
+	"testing"
+
+	"github.com/AOShei/go-fast-core/clean"
+)
+
+// Append reads a run of words with single spaces between them at once;
+// fed a word or a space at a time, it reads each on its own. The two give
+// the same text and remove the same characters, in every mode, with
+// control characters, invalid bytes, accents and other scripts between
+// the spaces.
+func TestAppendRunAtOnce(t *testing.T) {
+	pieces := []string{"a", "word", string(rune(0xE9)) + "t" + string(rune(0xE9)), string(rune(0x436)) + string(rune(0x438)) + string(rune(0x437)) + string(rune(0x43D)) + string(rune(0x44C)), "\x01", "x\x02", "\x03y", "\xff", string(rune(0xFB01)) + "n", string(rune(0xA0)), "1.5", " ", " ", " ", "  ", "\t", "\n", string(rune(0x2028)), "\u0085"}
+	r := rand.New(rand.NewPCG(21, 22))
+	for i := range 50000 {
+		var sb strings.Builder
+		for range 1 + r.IntN(12) {
+			sb.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		s := sb.String()
+		m := Mode(r.IntN(3))
+		flags := clean.Flags(0)
+		if r.IntN(2) == 0 {
+			flags = clean.Ligatures
+		}
+		var whole, split Builder
+		whole.Flags, split.Flags = flags, flags
+		whole.AppendString(s, m)
+		// The same text a word or a white space character at a time.
+		for _, w := range splitWords(s) {
+			split.AppendString(w, m)
+		}
+		a, _, _ := whole.Finish()
+		b, _, _ := split.Finish()
+		if a != b || whole.Removed != split.Removed {
+			t.Fatalf("%d: %q mode %d flags %d: %q removed %d, word by word %q removed %d", i, s, m, flags, a, whole.Removed, b, split.Removed)
+		}
+	}
+}
+
+// splitWords cuts s before and after each space.
+func splitWords(s string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == ' ' {
+			if i > start {
+				out = append(out, s[start:i])
+			}
+			out = append(out, " ")
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+// Append in Keep mode cleans t in one pass and writes it as AppendClean
+// does; read a run at a time, as the other modes are, it gives the same
+// text and removes the same characters: every line end, control
+// characters, invalid bytes and ligatures included.
+func TestAppendKeep(t *testing.T) {
+	pieces := []string{"a", string(rune(0xE9)), string(rune(0x436)), "\x01", "\xff", string(rune(0xFB01)), string(rune(0xA0)), " ", "  ", "\t", "\n", "\r", "\r\n", "\f", "\v", string(rune(0x2028)), string(rune(0x2029)), "\u0085", "\x00", "\u0096"}
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := range 100000 {
+		var sb strings.Builder
+		for range 1 + r.IntN(10) {
+			sb.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		s := sb.String()
+		flags := clean.Flags(0)
+		if r.IntN(2) == 0 {
+			flags = clean.Ligatures
+		}
+		var a, b Builder
+		a.Flags, b.Flags = flags, flags
+		a.KeepIndent, b.KeepIndent = i%3 == 0, i%3 == 0
+		a.AppendString(s, Keep)
+		b.appendModes([]byte(s), Keep)
+		ta, _, _ := a.Finish()
+		tb, _, _ := b.Finish()
+		if ta != tb || a.Removed != b.Removed {
+			t.Fatalf("%d: %q flags %d: Append %q %d, a run at a time %q %d", i, s, flags, ta, a.Removed, tb, b.Removed)
+		}
+	}
+}

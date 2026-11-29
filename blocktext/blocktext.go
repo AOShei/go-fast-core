@@ -104,6 +104,7 @@ type Builder struct {
 	shadowing bool
 	hide      int
 	watch     bool     // hide > 0 or shadowing: the one test follow makes
+	scratch   []byte   // Append's in Keep mode: the text cleaned
 	mark      []bool   // align's scratch: the bytes the display spans cover, and shown
 	ranges    [][2]int // align's scratch: the ranges of the display spans
 }
@@ -445,7 +446,11 @@ func (b *Builder) space() {
 // LineBreak adds a line break the markup writes (HTML's <br>, Word's
 // w:br): spaces held back before it are dropped, and a line feed is
 // held, so that two breaks give two. Like other white space, breaks are
-// dropped at the ends of the block.
+// dropped at the ends of the block. Inside a span with display reasons
+// the spaces stay: the break is the span's and is not shown, and they
+// are, so taking the span out leaves them (Word's "four " and a hidden
+// w:br give "four \n", with the line feed hidden). LineEnd and Break do
+// the same.
 func (b *Builder) LineBreak() {
 	if sh := b.follow(); sh != nil {
 		sh.lineBreak()
@@ -458,7 +463,9 @@ func (b *Builder) lineBreak() {
 	for n > 0 && b.pend[n-1] == ' ' {
 		n--
 	}
-	if n < len(b.pend) {
+	// Inside a span with display reasons the break is not shown and the
+	// spaces before it are: they stay (see LineBreak).
+	if n < len(b.pend) && b.hide == 0 {
 		b.hold(n)
 	}
 	b.pend = append(b.pend, '\n')
@@ -482,12 +489,14 @@ func (b *Builder) lineEnd() {
 }
 
 // Break adds a hard break: all the white space held back becomes one
-// line feed.
+// line feed, but inside a span with display reasons (see LineBreak).
 func (b *Builder) Break() {
 	if sh := b.follow(); sh != nil {
 		sh.Break()
 	}
-	b.hold(0)
+	if b.hide == 0 {
+		b.hold(0)
+	}
 	b.pend = append(b.pend, '\n')
 }
 
@@ -529,6 +538,11 @@ func (b *Builder) AppendClean(t []byte) {
 	if sh := b.follow(); sh != nil {
 		sh.AppendClean(t)
 	}
+	b.appendClean(t)
+}
+
+// appendClean is AppendClean once checked and given to the text shown.
+func (b *Builder) appendClean(t []byte) {
 	i := 0
 	for i < len(t) && white(t[i]) {
 		i++
@@ -558,10 +572,27 @@ func (b *Builder) AppendString(t string, m Mode) {
 // clean.Ligatures the ligatures as letters. White space, the line ends
 // among it, is read as m says (see Mode), and held back until text
 // follows it. t is only read.
+//
+// In Keep mode it is clean.Append and AppendClean, one pass over t: Keep
+// writes white space as clean leaves it, line ends as line feeds, so the
+// two give the same text (TestAppendKeep holds them to it).
 func (b *Builder) Append(t []byte, m Mode) {
 	if sh := b.follow(); sh != nil {
 		sh.Append(t, m)
 	}
+	if m == Keep {
+		var removed int
+		b.scratch, removed = clean.Append(b.scratch[:0], t, b.Flags)
+		b.Removed += removed
+		b.appendClean(b.scratch)
+		return
+	}
+	b.appendModes(t, m)
+}
+
+// appendModes is Append read a run at a time, for any mode; Keep takes a
+// shorter way to the same text (see Append).
+func (b *Builder) appendModes(t []byte, m Mode) {
 	for i := 0; i < len(t); {
 		c := t[i]
 		n := 0
@@ -569,11 +600,11 @@ func (b *Builder) Append(t []byte, m Mode) {
 			n = spaceLen(t, i)
 		}
 		if n == 0 {
-			// A run of text up to white space. A run of printable ASCII,
-			// most text, is copied as it is, with each single space
-			// between two of its bytes: in every mode that space is what
-			// collapsing would leave, and nothing after it can take it.
-			// Another run is cleaned.
+			// A run of text up to white space, with each single space
+			// between two letters: in every mode that space is what
+			// collapsing would leave, and nothing after it can take it. A
+			// run of printable ASCII, most text, is copied as it is.
+			// Another run is cleaned, all of it at once.
 			j, plain := i, true
 			for j < len(t) {
 				d := t[j]
@@ -581,7 +612,7 @@ func (b *Builder) Append(t []byte, m Mode) {
 					j++
 					continue
 				}
-				if d == ' ' && plain && j > i && j+1 < len(t) && isPlain[t[j+1]] {
+				if d == ' ' && j > i && j+1 < len(t) && !(isSpace[t[j+1]] && spaceLen(t, j+1) > 0) {
 					j++
 					continue
 				}
@@ -600,6 +631,14 @@ func (b *Builder) Append(t []byte, m Mode) {
 				written := len(b.buf)
 				var removed int
 				b.buf, removed = clean.Append(b.buf, t[i:j], b.Flags)
+				if k := bytes.IndexByte(t[i:j], ' '); removed > 0 && k >= 0 {
+					// A character removed (a control character) may
+					// leave a space beside another, or at the start:
+					// the run is read a word at a time, as the spaces
+					// around it depend on what is left of each word.
+					j = i + k
+					b.buf, removed = clean.Append(b.buf[:written], t[i:j], b.Flags)
+				}
 				b.Removed += removed
 				if len(b.buf) == written && written > before {
 					// Nothing was left of the run (control characters):
@@ -693,10 +732,8 @@ func spaceLen(t []byte, i int) int {
 // none cannot be given by taking ranges out, and the text's white space
 // in its place is shown instead: a space shown that joined white space
 // of another kind in a span (a line feed or a tab the file hides) gives
-// that line feed or tab, and a line break hidden that took the place of
-// white space shown gives the line break. If the texts differ in a
-// letter, which the builders do not do, nothing changes and align
-// returns -1.
+// that line feed or tab. If the texts differ in a letter, which the
+// builders do not do, nothing changes and align returns -1.
 //
 // The spans still open are settled too when opens is set (Cut); Finish
 // has recorded them. It returns where s is at byte at of the text, for
