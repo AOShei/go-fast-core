@@ -1108,8 +1108,10 @@ func TestExtractChildKeys(t *testing.T) {
 	}
 }
 
-// A span covers no white space at its ends, the no-break spaces included,
-// in every kind of block; white space inside it is its own.
+// A style or link covers no white space at its ends, the no-break spaces
+// included, in every kind of block; white space inside it is its own.
+// Display reasons alone cover what the file declares, white space
+// included.
 func TestValidateSpanEnds(t *testing.T) {
 	nbsp, nnbsp := string(rune(0xA0)), string(rune(0x202F))
 	for _, c := range []struct {
@@ -1137,6 +1139,16 @@ func TestValidateSpanEnds(t *testing.T) {
 		d.Parts = append(d.Parts, p)
 		if err := d.Validate(); (err == nil) != c.ok {
 			t.Errorf("%s %q [%d,%d): %v, want ok %v", c.kind, c.text, c.start, c.end, err, c.ok)
+		}
+	}
+	for _, sp := range []Span{{Start: 1, End: 3}, {Start: 1, End: 2}, {Start: 0, End: 2}} {
+		sp.Display = DisplayHidden
+		d := New("test")
+		p := Part{Kind: PartBody, Number: 1, Blocks: []Block{{Kind: KindParagraph, Text: "a b c", Spans: []Span{sp}, Display: DisplayHidden}}}
+		p.Finish()
+		d.Parts = append(d.Parts, p)
+		if err := d.Validate(); err != nil {
+			t.Errorf("display span [%d,%d): %v", sp.Start, sp.End, err)
 		}
 	}
 }
