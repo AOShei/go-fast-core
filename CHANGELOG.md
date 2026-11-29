@@ -2,6 +2,38 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.29 (schema 0.2)
+
+A fix of v0.1.28's `Append`, reported by go-fast-xml
+(`XML_TO_CORE_V0_1_28.md`). Release on this, not on v0.1.28.
+
+- **`Append` no longer takes the square of a run's length when cleaning
+  removes a character from it.** v0.1.28 cleans a run of words at once;
+  when that removes a character (a control character, such as the
+  U+0080 a Windows-1252 euro sign becomes when written as `&#128;`), the
+  spaces around it depend on what is left of each word, and v0.1.28 kept
+  the first word and found the run again from the next, so a run of n
+  words was cleaned about n times: one `&#128;` at the end of a 112 KB
+  paragraph took 0.84 s. The run is now read a word at a time from
+  there, in the same pass, so each byte is cleaned twice at most. In
+  `Collapse` and `KeepLineEnds` mode only; `Keep` takes another way. The
+  output is v0.1.28's. Instructions per byte for "arrêt " n times and
+  "fin", with a U+0080 at the end: 109, the same for 500 and for 16,000
+  words (v0.1.28: 10,082 for 500, 318,975 for 16,000; v0.1.27: about
+  72); without it, 40, as on v0.1.28. Reading the words of such a run
+  without cleaning it whole first was tried, by noting control
+  characters as the run is found, but that slows every run (French 41 to
+  48 instructions per byte) for the sake of a rare one.
+- **`TestAppendLinear`** counts the bytes `Append` gives to
+  `clean.Append` (through a package variable a test replaces) and fails
+  if a run of 4,000 words is cleaned more than twice over, in every mode
+  and with a control character at the end; on v0.1.28 it counts 56
+  million bytes for 28,000.
+- **Measured.** go-fast-html and go-fast-odf give the same output on
+  this as on v0.1.28 for every corpus file (10,313 dev, 3,414 held-out,
+  spans on). Fuzzing found nothing: `FuzzShown` 72.0M inputs,
+  `FuzzPairs` 51.1M, `FuzzBuilder` 95.6M, 3 minutes each.
+
 ## v0.1.28 (schema 0.2)
 
 Three things go-fast-ooxml reported (`OOXML_TO_CORE_V0_1_27.md`): a

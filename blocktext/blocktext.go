@@ -582,7 +582,7 @@ func (b *Builder) Append(t []byte, m Mode) {
 	}
 	if m == Keep {
 		var removed int
-		b.scratch, removed = clean.Append(b.scratch[:0], t, b.Flags)
+		b.scratch, removed = cleanAppend(b.scratch[:0], t, b.Flags)
 		b.Removed += removed
 		b.appendClean(b.scratch)
 		return
@@ -630,14 +630,25 @@ func (b *Builder) appendModes(t []byte, m Mode) {
 				b.write()
 				written := len(b.buf)
 				var removed int
-				b.buf, removed = clean.Append(b.buf, t[i:j], b.Flags)
-				if k := bytes.IndexByte(t[i:j], ' '); removed > 0 && k >= 0 {
+				b.buf, removed = cleanAppend(b.buf, t[i:j], b.Flags)
+				if removed > 0 && bytes.IndexByte(t[i:j], ' ') >= 0 {
 					// A character removed (a control character) may
 					// leave a space beside another, or at the start:
-					// the run is read a word at a time, as the spaces
-					// around it depend on what is left of each word.
-					j = i + k
-					b.buf, removed = clean.Append(b.buf[:written], t[i:j], b.Flags)
+					// this run is read again a word at a time, as the
+					// spaces around it depend on what is left of each
+					// word. Each byte is cleaned twice at most.
+					b.pend = append(b.pend[:0], b.buf[before:written]...)
+					b.buf = b.buf[:before]
+					for k, w := range bytes.Split(t[i:j], []byte{' '}) {
+						if k > 0 && m == Keep {
+							b.pend = append(b.pend, ' ')
+						} else if k > 0 {
+							b.space()
+						}
+						b.appendWord(w)
+					}
+					i = j
+					continue
 				}
 				b.Removed += removed
 				if len(b.buf) == written && written > before {
@@ -677,6 +688,26 @@ func (b *Builder) appendModes(t []byte, m Mode) {
 		default:
 			b.space()
 		}
+	}
+}
+
+// cleanAppend is clean.Append, which a test replaces to count what is
+// cleaned (TestAppendLinear).
+var cleanAppend = clean.Append
+
+// appendWord writes a word that is not plain ASCII, cleaned: after the
+// white space held back, which is held again if nothing is left of the
+// word (control characters only).
+func (b *Builder) appendWord(w []byte) {
+	before := len(b.buf)
+	b.write()
+	written := len(b.buf)
+	var removed int
+	b.buf, removed = cleanAppend(b.buf, w, b.Flags)
+	b.Removed += removed
+	if len(b.buf) == written && written > before {
+		b.pend = append(b.pend[:0], b.buf[before:written]...)
+		b.buf = b.buf[:before]
 	}
 }
 

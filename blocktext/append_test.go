@@ -90,3 +90,30 @@ func TestAppendKeep(t *testing.T) {
 		}
 	}
 }
+
+// Append cleans each byte of a run twice at most, also when cleaning
+// removes a character from a long run of words: v0.1.28 cleaned the run
+// again from each word to its end, which took the square of its length
+// (go-fast-xml's XML_TO_CORE_V0_1_28.md).
+func TestAppendLinear(t *testing.T) {
+	var cleaned int
+	defer func(f func([]byte, []byte, clean.Flags) ([]byte, int)) { cleanAppend = f }(cleanAppend)
+	f := cleanAppend
+	cleanAppend = func(dst, src []byte, flags clean.Flags) ([]byte, int) {
+		cleaned += len(src)
+		return f(dst, src, flags)
+	}
+	word := "arr" + string(rune(0xEA)) + "t "
+	for _, end := range []string{string(rune(0x80)), "\x01", "fin"} {
+		for _, m := range []Mode{Collapse, KeepLineEnds, Keep} {
+			text := strings.Repeat(word, 4000) + end
+			cleaned = 0
+			var b Builder
+			b.AppendString(text, m)
+			b.Finish()
+			if cleaned > 2*len(text) {
+				t.Errorf("end %q mode %d: %d bytes cleaned for %d", end, m, cleaned, len(text))
+			}
+		}
+	}
+}
