@@ -268,10 +268,30 @@ func TestOpenText(t *testing.T) {
 	}
 }
 
+// A tab kept as written is white space at a span's start, as a space is
+// (reported by go-fast-ooxml): bold "\tbold" after "a" covers "bold".
+func TestSpanStartTab(t *testing.T) {
+	for _, in := range []string{"\tbold", " \tbold", "\t\tbold", "\t \nbold"} {
+		var b Builder
+		b.AppendString("a", Keep)
+		h := b.Open(gofastcore.Span{Style: gofastcore.StyleBold})
+		b.AppendString(in, Keep)
+		if got := string(b.OpenText(h)); got != "bold" {
+			t.Errorf("%q: open text %q", in, got)
+		}
+		b.Close(h)
+		text, spans, _ := b.Finish()
+		if len(spans) != 1 || text[spans[0].Start:spans[0].End] != "bold" {
+			t.Errorf("%q: %q %+v", in, text, spans)
+		}
+	}
+}
+
 // Random operations: text in every mode with characters of one to four
 // bytes, white space, breaks, and spans opened and closed around it. The
-// block is valid, its text is trimmed, and each span covers exactly the
-// letters written while it was open, give or take white space.
+// block is valid, its text is trimmed, no span has white space at its
+// ends, and each span covers exactly the letters written while it was
+// open, give or take white space between them.
 func TestRandom(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 8))
 	for i := range 20000 {
@@ -370,6 +390,11 @@ func randomBlock(r *rand.Rand, seed int) string {
 			return fmt.Sprintf("%d: %s\n%q %+v: %v", seed, log.String(), text, spans, err)
 		}
 	}
+	for _, s := range spans {
+		if t := text[s.Start:s.End]; strings.TrimFunc(t, isWhite) != t {
+			return fmt.Sprintf("%d: %s\n%q %+v: span %q has white space at an end", seed, log.String(), text, spans, t)
+		}
+	}
 	got := map[string]string{}
 	for _, s := range spans {
 		got[s.Href] += strings.Map(func(c rune) rune {
@@ -398,3 +423,6 @@ func FuzzBuilder(f *testing.F) {
 		}
 	})
 }
+
+// isWhite is the white space the builder writes: space, tab, line feed.
+func isWhite(c rune) bool { return c == ' ' || c == '\t' || c == '\n' }

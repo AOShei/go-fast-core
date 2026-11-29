@@ -137,7 +137,7 @@ func (b *Builder) Close(h Span) {
 func (b *Builder) add(start int, s gofastcore.Span) {
 	end := len(b.buf)
 	start = min(start, end)
-	for start < end && (b.buf[start] == ' ' || b.buf[start] == '\n') {
+	for start < end && white(b.buf[start]) {
 		start++
 	}
 	if start >= end {
@@ -157,19 +157,23 @@ func (b *Builder) add(start int, s gofastcore.Span) {
 // blank reports whether t is white space only, or nothing.
 func blank(t []byte) bool {
 	for _, c := range t {
-		if c != ' ' && c != '\t' && c != '\n' {
+		if !white(c) {
 			return false
 		}
 	}
 	return true
 }
 
+// white reports whether c is white space as the builder writes it: a
+// space, a tab (kept by Keep) or a line feed.
+func white(c byte) bool { return c == ' ' || c == '\t' || c == '\n' }
+
 // OpenText returns the text of an open span written so far, less white
 // space at its start: what a reader stores of a link before it closes.
 // It is the builder's: it is good until the next call.
 func (b *Builder) OpenText(h Span) []byte {
 	start := min(b.open[h].start, len(b.buf))
-	for start < len(b.buf) && (b.buf[start] == ' ' || b.buf[start] == '\n') {
+	for start < len(b.buf) && white(b.buf[start]) {
 		start++
 	}
 	return b.buf[start:]
@@ -203,12 +207,10 @@ func (b *Builder) write() {
 // written, is white space, or there is nothing.
 func (b *Builder) lastSpace() bool {
 	if n := len(b.pend); n > 0 {
-		c := b.pend[n-1]
-		return c == ' ' || c == '\t' || c == '\n'
+		return white(b.pend[n-1])
 	}
 	if n := len(b.buf); n > 0 {
-		c := b.buf[n-1]
-		return c == ' ' || c == '\t' || c == '\n'
+		return white(b.buf[n-1])
 	}
 	return true
 }
