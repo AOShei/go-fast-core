@@ -85,22 +85,25 @@ type Builder struct {
 	open  []openSpan
 	spans []gofastcore.Span
 	cut   []gofastcore.Span // the spans of a block Cut gives, before Settle
-	// past is set when a span with display reasons was recorded ending
-	// in the white space held back (see add), which spans must then
-	// follow as that white space changes.
-	past bool
+	// lastDisplay is the number of spans up to the last span with display
+	// reasons recorded: release, which keeps such spans true when they
+	// end in the white space held back (see record), looks no further.
+	lastDisplay int
 
 	// shown builds the text as it would be without the content of the
 	// spans with display reasons: it is given what this builder is given
 	// while none is open (hide counts those open). It starts as a copy
-	// of this builder when the first opens in a block (shadowing), so a
-	// block without one costs nothing. Finish and Cut compare the two
-	// texts (align): the white space that is in this text but not in the
-	// shown one, as collapsing joins the white space either side of a
-	// passage taken out, is the passage's.
+	// of this builder at the first write after one opens in a block
+	// (shadowing; see following). A block without one pays one test of
+	// watch per write, and its hot functions stay small enough to inline
+	// (CI checks it). Finish and Cut compare the two texts (align): the
+	// white space that is in this text but not in the shown one, as
+	// collapsing joins the white space either side of a passage taken
+	// out, is the passage's.
 	shown     *Builder
 	shadowing bool
 	hide      int
+	watch     bool     // hide > 0 or shadowing: the one test follow makes
 	mark      []bool   // align's scratch: the bytes the display spans cover, and shown
 	ranges    [][2]int // align's scratch: the ranges of the display spans
 }
@@ -116,15 +119,30 @@ type Span int
 
 // Reset empties the builder for a new block and forgets the spans open.
 func (b *Builder) Reset() {
-	b.buf, b.pend, b.open, b.spans, b.past = b.buf[:0], b.pend[:0], b.open[:0], b.spans[:0], false
-	b.shadowing, b.hide = false, 0
+	b.buf, b.pend, b.open, b.spans, b.lastDisplay = b.buf[:0], b.pend[:0], b.open[:0], b.spans[:0], 0
+	b.shadowing, b.hide, b.watch = false, 0, false
 }
 
-// show returns the builder of the text shown, to be given what this one
-// is given, or nil when there is none or a span with display reasons is
-// open.
-func (b *Builder) show() *Builder {
-	if !b.shadowing || b.hide > 0 {
+// follow is what an operation that writes does first: it returns the
+// builder of the text shown, to be given the operation, or nil when there
+// is none or a span with display reasons is open. A block with no such
+// span pays for one test (follow is inlined); the rest is following.
+func (b *Builder) follow() *Builder {
+	if !b.watch {
+		return nil
+	}
+	return b.following()
+}
+
+// following starts the builder of the text shown when a span with display
+// reasons is open and it has not started: Open does not start it, as the
+// text is the same until something is written. It returns that builder
+// when no such span is open.
+func (b *Builder) following() *Builder {
+	if !b.shadowing {
+		b.shadow()
+	}
+	if b.hide > 0 {
 		return nil
 	}
 	sh := b.shown
@@ -140,7 +158,7 @@ func (b *Builder) shadow() {
 	sh := b.shown
 	sh.buf = append(sh.buf[:0], b.buf...)
 	sh.pend = append(sh.pend[:0], b.pend...)
-	sh.open, sh.spans, sh.past = sh.open[:0], sh.spans[:0], false
+	sh.open, sh.spans, sh.lastDisplay = sh.open[:0], sh.spans[:0], 0
 	b.shadowing = true
 }
 
@@ -179,12 +197,10 @@ func (b *Builder) Text() []byte { return b.buf }
 // order.
 func (b *Builder) Open(s gofastcore.Span) Span {
 	if s.Display != 0 {
-		if !b.shadowing {
-			b.shadow()
-		}
-		b.hide++
+		b.hide++ // see following
+		b.watch = true
 	}
-	o := openSpan{start: len(b.buf) + len(b.pend), span: s, live: true}
+	o := openSpan{start: b.Pos(), span: s, live: true}
 	for i := range b.open {
 		if !b.open[i].live {
 			b.open[i] = o
@@ -226,42 +242,37 @@ func (b *Builder) Close(h Span) {
 	}
 	o := &b.open[h]
 	o.live = false
+	// A span with display reasons ends past the white space held back
+	// (see record), where Pos is.
 	if o.span.Display != 0 {
 		b.hide--
+		b.spans = b.record(b.spans, o.start, b.Pos(), &o.span)
+		b.lastDisplay = len(b.spans)
+	} else {
+		b.spans = b.record(b.spans, o.start, len(b.buf), &o.span)
 	}
-	b.add(o.start, o.span)
 	for n := len(b.open); n > 0 && !b.open[n-1].live; n-- {
 		b.open = b.open[:n-1]
 	}
 }
 
-// add records the span from start to the end of the text written, and
-// for a span with display reasons, to the end of the white space held
-// back (see Close). A span with no display reason that says what the
-// last span recorded says extends it over white space between them: a
-// run read in pieces, or two runs a space apart, is one span. Spans
-// with display reasons are joined where they touch once what they cover
-// is settled (join), as their edges count until then (align).
-func (b *Builder) add(start int, s gofastcore.Span) {
-	end := len(b.buf)
-	if s.Display != 0 {
-		end += len(b.pend)
-	}
-	b.spans = b.record(b.spans, start, end, s)
-}
-
-// record is add for the span from start to end, recorded in spans: less
-// white space at its ends if it has no display reason.
-func (b *Builder) record(spans []gofastcore.Span, start, end int, s gofastcore.Span) []gofastcore.Span {
-	start = min(start, end)
-	if s.Display == 0 {
-		start, end = b.edges(start, end)
-	}
+// record records the span s from start to end in spans, as Close and
+// Finish give it: the end of the text written, and for a span with
+// display reasons, the end of the white space held back (see Close). A
+// span with no display reason is recorded less white space at its ends,
+// and one that says what the last span recorded says extends it over
+// white space between them: a run read in pieces, or two runs a space
+// apart, is one span. Spans with display reasons are joined where they
+// touch once what they cover is settled (join), as their edges count
+// until then (align).
+func (b *Builder) record(spans []gofastcore.Span, start, end int, s *gofastcore.Span) []gofastcore.Span {
 	if start >= end {
 		return spans
 	}
-	if s.Display != 0 && end > len(b.buf) {
-		b.past = true
+	if s.Display == 0 && (edgeSpace(b.buf[start]) || edgeSpace(b.buf[end-1])) {
+		if start, end = b.edges(start, end); start >= end {
+			return spans
+		}
 	}
 	if n := len(spans); n > 0 {
 		last := &spans[n-1]
@@ -270,8 +281,9 @@ func (b *Builder) record(spans []gofastcore.Span, start, end int, s gofastcore.S
 			return spans
 		}
 	}
-	s.Start, s.End = start, end
-	return append(spans, s)
+	spans = append(spans, *s)
+	spans[len(spans)-1].Start, spans[len(spans)-1].End = start, end
+	return spans
 }
 
 // release ends the spans with display reasons recorded past the text
@@ -282,10 +294,7 @@ func (b *Builder) record(spans []gofastcore.Span, start, end int, s gofastcore.S
 // their ends are in the order recorded, as each ends at the white space
 // held back when it closed.
 func (b *Builder) release(limit int) {
-	if !b.past {
-		return
-	}
-	for i := len(b.spans) - 1; i >= 0; i-- {
+	for i := b.lastDisplay - 1; i >= 0; i-- {
 		sp := &b.spans[i]
 		if sp.Display == 0 {
 			continue
@@ -295,16 +304,26 @@ func (b *Builder) release(limit int) {
 		}
 		sp.Start, sp.End = min(sp.Start, limit), limit
 	}
-	if limit <= len(b.buf) {
-		b.past = false
-	}
 }
 
 // blank reports whether t is white space only (unicode.IsSpace), or
 // nothing.
 func blank(t []byte) bool {
-	return len(bytes.TrimLeftFunc(t, unicode.IsSpace)) == 0
+	for i, c := range t {
+		if c >= utf8.RuneSelf {
+			return len(bytes.TrimLeftFunc(t[i:], unicode.IsSpace)) == 0
+		}
+		if !asciiSpace[c] {
+			return false
+		}
+	}
+	return true
 }
+
+// edgeSpace reports whether a range that starts or ends with byte c may
+// have white space there (unicode.IsSpace): an ASCII space, or the byte
+// of a character beyond ASCII, which edges reads.
+func edgeSpace(c byte) bool { return c >= utf8.RuneSelf || asciiSpace[c] }
 
 // white reports whether c is white space as the builder writes it: a
 // space, a tab (kept by Keep) or a line feed. It decides what is held
@@ -317,22 +336,35 @@ func white(c byte) bool { return c == ' ' || c == '\t' || c == '\n' }
 // edges returns start and end of a range of the text moved in past white
 // space (unicode.IsSpace) at its ends: the range a span with no display
 // reason covers.
-func (b *Builder) edges(start, end int) (int, int) {
+func (b *Builder) edges(start, end int) (int, int) { return edgesOf(b.buf, start, end) }
+
+// edgesOf is edges for the range [start, end) of t.
+func edgesOf(t []byte, start, end int) (int, int) {
 	for start < end {
-		r, n := rune(b.buf[start]), 1
-		if r >= utf8.RuneSelf {
-			r, n = utf8.DecodeRune(b.buf[start:end])
+		c := t[start]
+		if c < utf8.RuneSelf {
+			if !asciiSpace[c] {
+				break
+			}
+			start++
+			continue
 		}
+		r, n := utf8.DecodeRune(t[start:end])
 		if !unicode.IsSpace(r) {
 			break
 		}
 		start += n
 	}
 	for end > start {
-		r, n := rune(b.buf[end-1]), 1
-		if r >= utf8.RuneSelf {
-			r, n = utf8.DecodeLastRune(b.buf[start:end])
+		c := t[end-1]
+		if c < utf8.RuneSelf {
+			if !asciiSpace[c] {
+				break
+			}
+			end--
+			continue
 		}
+		r, n := utf8.DecodeLastRune(t[start:end])
 		if !unicode.IsSpace(r) {
 			break
 		}
@@ -340,6 +372,9 @@ func (b *Builder) edges(start, end int) (int, int) {
 	}
 	return start, end
 }
+
+// asciiSpace marks the ASCII characters unicode.IsSpace reports.
+var asciiSpace = [utf8.RuneSelf]bool{'\t': true, '\n': true, '\v': true, '\f': true, '\r': true, ' ': true}
 
 // OpenText returns the text of an open span written so far, less white
 // space at its ends (unicode.IsSpace), as Close would give a span with no
@@ -362,19 +397,17 @@ func (b *Builder) hold(n int) {
 }
 
 // write writes the white space held back, before text: at the start of
-// the block there is none, but with KeepIndent.
+// the block there is none, but with KeepIndent. Pos follows the same
+// rule, and so do the spans opened, and those with display reasons
+// closed, at the start of a block: they start and end at 0, so nothing
+// of them is in the white space dropped there.
 func (b *Builder) write() {
-	if len(b.pend) == 0 {
-		return
+	if len(b.pend) > 0 {
+		if len(b.buf) > 0 || b.KeepIndent {
+			b.buf = append(b.buf, b.pend...)
+		}
+		b.pend = b.pend[:0]
 	}
-	// Pos follows the same rule.
-	if len(b.buf) == 0 && !b.KeepIndent {
-		b.hold(0)
-		return
-	}
-	b.buf = append(b.buf, b.pend...)
-	b.pend = b.pend[:0]
-	b.past = false
 }
 
 // lastSpace reports whether the last thing in the text, held back or
@@ -393,7 +426,7 @@ func (b *Builder) lastSpace() bool {
 // one space, if the text has some and does not already end in white
 // space.
 func (b *Builder) Space() {
-	if sh := b.show(); sh != nil {
+	if sh := b.follow(); sh != nil {
 		sh.space()
 	}
 	b.space()
@@ -410,7 +443,7 @@ func (b *Builder) space() {
 // held, so that two breaks give two. Like other white space, breaks are
 // dropped at the ends of the block.
 func (b *Builder) LineBreak() {
-	if sh := b.show(); sh != nil {
+	if sh := b.follow(); sh != nil {
 		sh.lineBreak()
 	}
 	b.lineBreak()
@@ -421,13 +454,9 @@ func (b *Builder) lineBreak() {
 	for n > 0 && b.pend[n-1] == ' ' {
 		n--
 	}
-	b.newline(n)
-}
-
-// newline holds a line feed in place of the white space held back past
-// its first n bytes.
-func (b *Builder) newline(n int) {
-	b.hold(n)
+	if n < len(b.pend) {
+		b.hold(n)
+	}
 	b.pend = append(b.pend, '\n')
 }
 
@@ -435,7 +464,7 @@ func (b *Builder) newline(n int) {
 // list item does: a LineBreak, unless the text is empty or already ends
 // in a line feed, written or held.
 func (b *Builder) LineEnd() {
-	if sh := b.show(); sh != nil {
+	if sh := b.follow(); sh != nil {
 		sh.lineEnd()
 	}
 	b.lineEnd()
@@ -451,10 +480,11 @@ func (b *Builder) lineEnd() {
 // Break adds a hard break: all the white space held back becomes one
 // line feed.
 func (b *Builder) Break() {
-	if sh := b.show(); sh != nil {
+	if sh := b.follow(); sh != nil {
 		sh.Break()
 	}
-	b.newline(0)
+	b.hold(0)
+	b.pend = append(b.pend, '\n')
 }
 
 // AppendRune is Append for one character, for a reader that reads a
@@ -463,7 +493,7 @@ func (b *Builder) Break() {
 // one at a time are two line ends, not a pair.
 func (b *Builder) AppendRune(c rune, m Mode) {
 	if c > ' ' && c < 0x7F {
-		if sh := b.show(); sh != nil {
+		if sh := b.follow(); sh != nil {
 			sh.AppendRune(c, m)
 		}
 		b.write()
@@ -492,7 +522,7 @@ func (b *Builder) AppendClean(t []byte) {
 			panic("blocktext: AppendClean: text that is not clean: " + string(t))
 		}
 	}
-	if sh := b.show(); sh != nil {
+	if sh := b.follow(); sh != nil {
 		sh.AppendClean(t)
 	}
 	i := 0
@@ -525,7 +555,7 @@ func (b *Builder) AppendString(t string, m Mode) {
 // among it, is read as m says (see Mode), and held back until text
 // follows it. t is only read.
 func (b *Builder) Append(t []byte, m Mode) {
-	if sh := b.show(); sh != nil {
+	if sh := b.follow(); sh != nil {
 		sh.Append(t, m)
 	}
 	for i := 0; i < len(t); {
@@ -561,7 +591,7 @@ func (b *Builder) Append(t []byte, m Mode) {
 				b.write()
 				b.buf = append(b.buf, t[i:j]...)
 			} else {
-				before, past := len(b.buf), b.past
+				before := len(b.buf)
 				b.write()
 				written := len(b.buf)
 				var removed int
@@ -571,7 +601,7 @@ func (b *Builder) Append(t []byte, m Mode) {
 					// Nothing was left of the run (control characters):
 					// the white space before it is held again.
 					b.pend = append(b.pend[:0], b.buf[before:written]...)
-					b.buf, b.past = b.buf[:before], past
+					b.buf = b.buf[:before]
 				}
 			}
 			i = j
@@ -1168,13 +1198,13 @@ func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gof
 			}
 		}
 	}
-	for _, o := range b.open {
-		if o.live {
+	for i := range b.open {
+		if o := &b.open[i]; o.live {
 			e := end
 			if o.span.Display != 0 {
 				e = at
 			}
-			b.cut = b.record(b.cut, o.start, e, o.span)
+			b.cut = b.record(b.cut, o.start, e, &o.span)
 		}
 	}
 	to := at
@@ -1194,7 +1224,10 @@ func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gof
 		from += n
 	}
 	text = string(b.buf[from:to])
-	spans, display = hidden.Settle(join(b.cut), from, to, b.buf)
+	if b.shadowing {
+		b.cut = join(b.cut)
+	}
+	spans, display = hidden.Settle(b.cut, from, to, b.buf)
 	b.buf = b.buf[:copy(b.buf, b.buf[took:])]
 	if shownTook >= 0 {
 		sh := b.shown
@@ -1224,8 +1257,24 @@ func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gof
 		}
 	}
 	b.spans = rest
+	b.lastDisplay = 0
+	for k := len(rest) - 1; k >= 0; k-- {
+		if rest[k].Display != 0 {
+			b.lastDisplay = k + 1
+			break
+		}
+	}
 	for i := range b.open {
 		b.open[i].start = max(b.open[i].start-took, 0)
+	}
+	// What is left is the start of a block when no text is: the white
+	// space held back is dropped there (see write), and what starts or
+	// ends in it starts or ends at 0.
+	if len(b.buf) == 0 && !b.KeepIndent {
+		for i := range b.open {
+			b.open[i].start = 0
+		}
+		b.release(0)
 	}
 	return text, spans, display, took
 }
@@ -1242,8 +1291,12 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 	// The spans still open end at the text, before the white space kept
 	// after it, but for those with display reasons (see Close).
 	for i := range b.open {
-		if b.open[i].live {
-			b.add(b.open[i].start, b.open[i].span)
+		if o := &b.open[i]; o.live {
+			end := len(b.buf)
+			if o.span.Display != 0 {
+				end = b.Pos()
+			}
+			b.spans = b.record(b.spans, o.start, end, &o.span)
 		}
 	}
 	if b.KeepTrailing && len(b.pend) > 0 && (len(b.buf) > 0 || b.KeepIndent) {
@@ -1275,13 +1328,17 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 		from += n
 	}
 	text = string(b.buf[from:to])
-	spans, display = hidden.Settle(join(b.spans), from, to, b.buf)
-	b.buf, b.pend, b.spans, b.past = b.buf[:0], b.pend[:0], b.spans[:0], false
-	// A span with display reasons still open hides the next block from
-	// its start: the text shown starts empty with it.
-	if b.shadowing = b.hide > 0; b.shadowing {
-		b.shown.buf, b.shown.pend = b.shown.buf[:0], b.shown.pend[:0]
+	// Spans with display reasons are only recorded in a block shadowed.
+	recorded := b.spans
+	if b.shadowing {
+		recorded = join(recorded)
 	}
+	spans, display = hidden.Settle(recorded, from, to, b.buf)
+	b.buf, b.pend, b.spans, b.lastDisplay = b.buf[:0], b.pend[:0], b.spans[:0], 0
+	// A span with display reasons still open hides the next block from
+	// its start: the text shown starts again with the next write (see
+	// following).
+	b.shadowing, b.watch = false, b.hide > 0
 	for i := range b.open {
 		b.open[i].start = 0
 	}

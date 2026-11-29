@@ -42,7 +42,10 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 		if start >= end {
 			continue
 		}
-		in, out := edges(text, start, end)
+		in, out := start, end
+		if c, d := text[start], text[end-1]; c >= utf8.RuneSelf || asciiSpace[c] || d >= utf8.RuneSelf || asciiSpace[d] {
+			in, out = edges(text, start, end)
+		}
 		switch {
 		case sp.Display == 0:
 			start, end = in, out
@@ -79,16 +82,32 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 }
 
 // edges returns start and end moved in past white space at their ends.
-func edges(text []byte, start, end int) (int, int) {
+func edges(t []byte, start, end int) (int, int) {
 	for start < end {
-		r, n := utf8.DecodeRune(text[start:end])
+		c := t[start]
+		if c < utf8.RuneSelf {
+			if !asciiSpace[c] {
+				break
+			}
+			start++
+			continue
+		}
+		r, n := utf8.DecodeRune(t[start:end])
 		if !unicode.IsSpace(r) {
 			break
 		}
 		start += n
 	}
 	for end > start {
-		r, n := utf8.DecodeLastRune(text[start:end])
+		c := t[end-1]
+		if c < utf8.RuneSelf {
+			if !asciiSpace[c] {
+				break
+			}
+			end--
+			continue
+		}
+		r, n := utf8.DecodeLastRune(t[start:end])
 		if !unicode.IsSpace(r) {
 			break
 		}
@@ -96,6 +115,9 @@ func edges(text []byte, start, end int) (int, int) {
 	}
 	return start, end
 }
+
+// asciiSpace marks the ASCII characters unicode.IsSpace reports.
+var asciiSpace = [utf8.RuneSelf]bool{'\t': true, '\n': true, '\v': true, '\f': true, '\r': true, ' ': true}
 
 // covers reports whether the spans that carry bit cover text, but for
 // white space. The spans may come in any order and overlap, as a builder
