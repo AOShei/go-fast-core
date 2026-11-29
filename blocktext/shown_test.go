@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/AOShei/go-fast-core"
+	"github.com/AOShei/go-fast-core/clean"
 )
 
 // The contract of spans with display reasons: taking their ranges out of
@@ -221,8 +222,8 @@ func randomShown(r *rand.Rand, seed int) string {
 // between the same two. When it cannot, the text shown is not the text
 // less some ranges: what the spans cover changed how white space shown
 // was written (a line feed or tab hidden that white space shown joined,
-// a line break hidden that took its place, a LineEnd that acted on text
-// hidden), and only the white space may differ (see align).
+// a LineEnd that acted on text hidden), and only the white space may
+// differ (see align).
 func deletable(want, text string, spans []gofastcore.Span) bool {
 	hid := make([]bool, len(text))
 	for _, sp := range spans {
@@ -294,6 +295,63 @@ func TestShownReadme(t *testing.T) {
 		text, spans, _ := b.Finish()
 		if len(spans) != 1 || spans[0] != c.want {
 			t.Errorf("%s: %q %+v, want %+v", c.name, text, spans, c.want)
+		}
+	}
+}
+
+// A line break hidden in a span keeps the white space shown before it,
+// and the span covers the line feed: taking the span out gives the text
+// the file shows (go-fast-ooxml's cases, Word's w:br in a w:vanish run).
+func TestHiddenLineBreak(t *testing.T) {
+	hid := gofastcore.Span{Display: gofastcore.DisplayHidden}
+	for _, c := range []struct {
+		name  string
+		build func(b *Builder)
+		text  string
+		shown string
+	}{
+		{"break alone", func(b *Builder) {
+			b.AppendClean([]byte("four "))
+			h := b.Open(hid)
+			b.LineBreak()
+			b.Close(h)
+			b.AppendClean([]byte("five."))
+		}, "four \nfive.", "four five."},
+		{"break and text", func(b *Builder) {
+			b.AppendClean([]byte("one "))
+			h := b.Open(hid)
+			b.LineBreak()
+			b.AppendClean([]byte("two"))
+			b.Close(h)
+			b.AppendClean([]byte(" three."))
+		}, "one \ntwo three.", "one  three."},
+		{"hard break", func(b *Builder) {
+			b.AppendString("a ", Collapse)
+			h := b.Open(hid)
+			b.Break()
+			b.Close(h)
+			b.AppendString("b", Collapse)
+		}, "a \nb", "a b"},
+		{"line end", func(b *Builder) {
+			b.AppendString("a ", Collapse)
+			h := b.Open(hid)
+			b.LineEnd()
+			b.Close(h)
+			b.AppendString("b", Collapse)
+		}, "a \nb", "a b"},
+		{"shown break drops the space", func(b *Builder) {
+			b.AppendString("a ", Collapse)
+			b.LineBreak()
+			b.AppendString("b", Collapse)
+		}, "a\nb", "a\nb"},
+	} {
+		var b Builder
+		b.Flags = clean.Ligatures
+		c.build(&b)
+		text, spans, display := b.Finish()
+		blk := gofastcore.Block{Kind: gofastcore.KindParagraph, Text: text, Spans: spans, Display: display}
+		if got := blk.DisplayedText(gofastcore.DisplayHidden); text != c.text || got != c.shown {
+			t.Errorf("%s: %q %+v shows %q, want %q %q", c.name, text, spans, got, c.text, c.shown)
 		}
 	}
 }
