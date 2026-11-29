@@ -2,11 +2,33 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased (schema 0.2)
+
+Documentation only; no code changes.
+
+- **Two statements of earlier releases corrected** (marked "Corrected"
+  in their sections): v0.1.27's cost for a block with no display span,
+  which go-fast-xml measured about 0.2 % above the white space rule's
+  with spans off; v0.1.26's corpus line, which counted go-fast-email,
+  whose command has no flag for spans, so that its part measured
+  nothing.
+- **`blocktext.Builder.Len`** says it is not a test for text: white
+  space held back counts, and collapsed white space at the start of a
+  block is not held at all; `Empty` is the test. Reported by go-fast-xml.
+- **The README's table of shared readers** says what `hidden.Settle` and
+  `blocktext.Finish` do with spans since v0.1.26.
+- **`TestValidateSpanEnds`** states the rule as it is (styles and links)
+  and checks that spans with display reasons alone may start or end with
+  white space, or be white space only.
+
 ## v0.1.27 (schema 0.2)
 
 Speed only: `blocktext` costs a block with no span with display reasons
-what the white space rule of v0.1.26 costs it, and nothing for the
-display spans it does not have. The output does not change. Reported by
+about what the white space rule of v0.1.26 costs it. The output does not
+change. (Corrected: this said "and nothing for the display spans it does
+not have". That holds on go-fast-html's files; on go-fast-xml's, with
+spans off, it is about 0.2 % more, as a reader's own calls of `Space`,
+`LineBreak` and `Break` stay a call each, below.) Reported by
 go-fast-xml (`XML_TO_CORE_BLOCKTEXT_SPEED.md`), and by go-fast-html's
 worst-case test, which went over its limit on a slow runner.
 
@@ -143,12 +165,14 @@ start or end with a no-break space, which French puts before `:` `;` `?`
   go-fast-xml found), `TestValidateSpanEnds`, `TestLineEnds` (each line
   end in each mode), `TestResetEmpty`, `TestCloseTwice`,
   `TestCloseAfterReset`, `TestCutPointNoBreak`, and `Settle` cases.
-- **Measured.** With go-fast-html, go-fast-odf, go-fast-rtf and
-  go-fast-email on this and on v0.1.25, with spans on: 4 of 937 dev files
-  change, all in go-fast-html and in spans only. Each is a hidden passage
+- **Measured.** With go-fast-html, go-fast-odf and go-fast-rtf on this
+  and on v0.1.25, with spans on: 4 of 681 dev files change, all in
+  go-fast-html and in spans only. (Corrected: this counted go-fast-email
+  too, "4 of 937", and "315" held-out files below; its command has no
+  flag for spans, so its part measured nothing.) Each is a hidden passage
   at the end of a block (cookie notices, dropdown help) that now covers
   the line break before it, which the block drops once the passage is
-  gone; the text without hidden content is the same. One of 315
+  gone; the text without hidden content is the same. One of 235
   held-out files changes. The Russian Wikipedia page whose hidden spans
   over a lone no-break space the first version of this release dropped
   does not change: those spans are what the file hides. The test suites

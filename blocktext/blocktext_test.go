@@ -218,8 +218,10 @@ func TestEmptiedRun(t *testing.T) {
 }
 
 // Spans that say the same, a space apart, are one: a run read in pieces
-// (go-fast-odf), two hidden runs with a space between (go-fast-html).
-// Spans that say something else are not joined over the space.
+// (go-fast-odf), two bold runs with a space between (go-fast-html).
+// Spans that say something else are not joined over the space, and
+// spans with display reasons join only where they touch, as the space
+// between them is shown (see shown_test.go).
 func TestSpansJoinedOverWhiteSpace(t *testing.T) {
 	var b Builder
 	for _, piece := range []string{"0 - ", "Aut", " - ", "H"} {
@@ -291,9 +293,9 @@ func TestSpanStartTab(t *testing.T) {
 
 // Random operations: text in every mode with characters of one to four
 // bytes, white space, breaks, and spans opened and closed around it. The
-// block is valid, its text is trimmed, no span has white space at its
-// ends, and each span covers exactly the letters written while it was
-// open, give or take white space between them.
+// block is valid, its text is trimmed, no span (each a link) has white
+// space at its ends, and each span covers exactly the letters written
+// while it was open, give or take white space between them.
 func TestRandom(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 8))
 	for i := range 20000 {

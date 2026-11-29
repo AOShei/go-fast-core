@@ -163,7 +163,9 @@ func (b *Builder) shadow() {
 }
 
 // Len returns the bytes of text held, white space held back included:
-// what a budget is charged for.
+// what a budget is charged for. It is not a test for text: white space
+// held back counts, and collapsed white space at the start of a block is
+// not held at all. Empty tells whether text has been written.
 func (b *Builder) Len() int { return len(b.buf) + len(b.pend) }
 
 // Pos returns where the next letter written will start in Text(): after
@@ -192,9 +194,10 @@ func (b *Builder) Empty() bool { return len(b.buf) == 0 }
 func (b *Builder) Text() []byte { return b.buf }
 
 // Open opens a span with s's style, link and display reasons, starting
-// where the next text will go: after white space held back now, which
-// is not the span's. Spans may be open in any number and closed in any
-// order.
+// where the next text will go (Pos): after white space held back now,
+// which is not the span's, or at 0 at the start of a block, where that
+// white space is dropped. Spans may be open in any number and closed in
+// any order.
 func (b *Builder) Open(s gofastcore.Span) Span {
 	if s.Display != 0 {
 		b.hide++ // see following
@@ -222,7 +225,8 @@ func (b *Builder) Open(s gofastcore.Span) Span {
 // A span with display reasons covers what was written while it was
 // open, white space included, as the file declares it: the white space
 // held back when it closes is the span's, and the span covers it once
-// text follows; white space held back when it opens is not (see Open).
+// text follows (at the start of a block, where it is dropped, the span
+// ends at 0); white space held back when it opens is not (see Open).
 // Where collapsing joins white space inside the span with white space
 // outside it, or joins the white space either side of it, what the
 // span covers is settled by Finish and Cut (see align), so that taking
@@ -289,10 +293,10 @@ func (b *Builder) record(spans []gofastcore.Span, start, end int, s *gofastcore.
 // release ends the spans with display reasons recorded past the text
 // written, in the white space held back, at limit at the most, as that
 // white space is cut to limit. A span left empty stays until Finish or
-// Cut, for white space its content made the text take (see align). The spans
-// ending past the text are the last with display reasons recorded, and
-// their ends are in the order recorded, as each ends at the white space
-// held back when it closed.
+// Cut, for white space its content made the text take (see align). The
+// spans ending past the text are the last with display reasons recorded
+// (release starts at lastDisplay), and their ends are in the order
+// recorded, as each ends at the white space held back when it closed.
 func (b *Builder) release(limit int) {
 	for i := b.lastDisplay - 1; i >= 0; i-- {
 		sp := &b.spans[i]
@@ -378,8 +382,8 @@ var asciiSpace = [utf8.RuneSelf]bool{'\t': true, '\n': true, '\v': true, '\f': t
 
 // OpenText returns the text of an open span written so far, less white
 // space at its ends (unicode.IsSpace), as Close would give a span with no
-// display reason: what a reader stores of a link before it closes. It is the builder's:
-// it is good until the next call.
+// display reason: what a reader stores of a link before it closes. It is
+// the builder's: it is good until the next call.
 func (b *Builder) OpenText(h Span) []byte {
 	start, end := b.edges(min(b.open[h].start, len(b.buf)), len(b.buf))
 	return b.buf[start:end]
@@ -834,10 +838,10 @@ func (b *Builder) align(s []byte, at int, opens bool) int {
 // at a span's start or end, which is taken off it, costs one; white
 // space inside a span, which cuts it in two, costs three. What it
 // leaves outside the spans goes to a span it touches, or else to a span
-// of its own, which costs two (see give). When w
-// cannot be found, white space of another kind stands for it (see
-// align); when there is less white space at cand than w, all of it
-// outside the spans or at their edges is shown.
+// of its own, which costs two (see give). When w cannot be found, white
+// space of another kind stands for it (see align); when there is less
+// white space at cand than w, all of it outside the spans or at their
+// edges is shown.
 func (b *Builder) match(w []byte, cand []int, mark, seen []bool, ranges [][2]int) {
 	if len(w) == 0 || len(cand) == 0 {
 		return
@@ -1280,8 +1284,8 @@ func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gof
 }
 
 // Finish ends the block. It returns the text, trimmed of white space at
-// both ends (but as KeepIndent and KeepTrailing say), its spans and its display
-// reasons. Spans still open give the block the part of their text read
+// both ends (but as KeepIndent and KeepTrailing say), its spans and its
+// display reasons. Spans still open give the block the part of their text read
 // so far and stay open, from the start of the next block (an element
 // that a block boundary falls inside). The reasons are placed by
 // hidden.Settle: one that covers all the text is the block's, the others
