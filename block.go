@@ -335,6 +335,11 @@ type Rect struct {
 // link target, or the reasons the file declares that range not shown or
 // not inked. Spans may overlap.
 //
+// A span covers at least one character, and no white space at its start
+// or its end (unicode.IsSpace, the no-break spaces included), in every
+// kind of block: white space between words is part of a span, white
+// space around it is not.
+//
 // Start and End are byte offsets into the UTF-8 text, not character
 // offsets, and always fall on character boundaries. A consumer in a
 // language that indexes strings by code point must convert; in Python:

@@ -132,10 +132,11 @@ if err := doc.Validate(); err != nil { t.Fatal(err) }
 - **Ligature characters are written as their letters, everywhere.** The seven presentation-form ligatures U+FB00 to U+FB06 come out as `ff`, `fi`, `fl`, `ffi`, `ffl`, `st`, `st` in every piece of text a library extracts: block text, table cells, markers, part names, outline titles, alt text, and the title, subject, authors and keywords in the metadata. The output is for retrieval, and a search for "office" must find a document that spells it with U+FB01. Nothing wider is done: this is not compatibility normalization, and no other character is rewritten. Strings that identify or address something are left as the source has them: a link target, an image ID, an anchor, the source's file name. Use `Ligature`, `ExpandLigatures` or `AppendLigatures` from this package; no library keeps its own table.
 - No string contains a control character (NUL, form feed, carriage return, ...) other than `\n` and `\t`.
 - Block text is not empty and has no leading or trailing whitespace.
+- A span covers at least one character, and no white space at its start or its end, in every kind of block, code included. White space here is what Go's `unicode.IsSpace` says, at a span's ends as at a block's: the no-break space (U+00A0) and the narrow one French puts before `;` `?` `!` (U+202F) are white space, the zero-width space (U+200B) is not.
 - Code blocks that the source declares as code are verbatim: the ligature and whitespace rules do not apply to them, because there the character is what the author typed. Code that an extractor infers from layout (PDF) has no such claim, and its ligatures are expanded like any other text.
 - Unicode normalization form is not guaranteed (normalization is not in the standard library).
 
-`Validate` enforces the rules it can check mechanically: no control characters in any string, no unexpanded ligatures in any of the text listed above (code blocks excepted), and trimmed non-empty block text.
+`Validate` enforces the rules it can check mechanically: no control characters in any string, no unexpanded ligatures in any of the text listed above (code blocks excepted), trimmed non-empty block text, and spans with no white space at their ends.
 
 ### JSON
 

@@ -7,13 +7,17 @@ package hidden
 import (
 	"bytes"
 	"slices"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/AOShei/go-fast-core"
 )
 
 // Settle turns the spans collected while a paragraph was read into the
 // spans and display reasons of its block. The spans are moved to the
-// trimmed text, raw[from:to]. A reason that covers all of the text becomes
+// trimmed text, raw[from:to], less white space at their ends
+// (unicode.IsSpace, as the model asks of a span), and a span that covers
+// white space only is dropped, its reasons with it. A reason that covers all of the text becomes
 // a reason of the whole block, which is how the model says it; one that
 // covers part stays on its spans.
 func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore.Span, gofastcore.Display) {
@@ -21,15 +25,15 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 		return nil, 0
 	}
 	var all gofastcore.Display
+	text := raw[from:to]
 	spans := make([]gofastcore.Span, 0, len(collected))
 	for _, sp := range collected {
-		sp.Start, sp.End = max(sp.Start, from)-from, min(sp.End, to)-from
+		sp.Start, sp.End = edges(text, max(sp.Start, from)-from, min(sp.End, to)-from)
 		if sp.Start < sp.End {
 			spans = append(spans, sp)
 			all |= sp.Display
 		}
 	}
-	text := raw[from:to]
 	whole := all
 	for bit := gofastcore.Display(1); bit != 0 && bit <= all; bit <<= 1 {
 		if all&bit != 0 && !covers(spans, bit, text) {
@@ -47,6 +51,25 @@ func Settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 		kept = nil
 	}
 	return kept, all
+}
+
+// edges returns start and end moved in past white space at their ends.
+func edges(text []byte, start, end int) (int, int) {
+	for start < end {
+		r, n := utf8.DecodeRune(text[start:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		start += n
+	}
+	for end > start {
+		r, n := utf8.DecodeLastRune(text[start:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		end -= n
+	}
+	return start, end
 }
 
 // covers reports whether the spans that carry bit cover text, but for

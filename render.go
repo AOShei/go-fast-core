@@ -715,8 +715,10 @@ func linkedText(b *Block, exclude Display) (string, bool) {
 		if s.Href == "" || s.Start < 0 || s.Start >= s.End || s.End > len(b.Text) {
 			continue
 		}
-		if n := len(links); n > 0 && links[n-1].href == s.Href && s.Start <= links[n-1].to {
-			links[n-1].to = max(links[n-1].to, s.End) // one link, in several spans
+		// One link, in several spans: touching, or with only white space
+		// between them, which a span does not cover at its ends.
+		if n := len(links); n > 0 && links[n-1].href == s.Href && (s.Start <= links[n-1].to || strings.TrimSpace(b.Text[links[n-1].to:s.Start]) == "") {
+			links[n-1].to = max(links[n-1].to, s.End)
 			continue
 		}
 		links = append(links, link{s.Start, s.End, s.Href})

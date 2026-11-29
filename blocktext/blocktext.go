@@ -31,7 +31,11 @@ import (
 
 // Mode says how the white space of a piece of text is read: space, tab,
 // and the line ends (line feed, carriage return, form feed, line
-// tabulation, next line, line and paragraph separators).
+// tabulation, next line, line and paragraph separators). A no-break
+// space, and the other spaces unicode.IsSpace knows beyond these, are
+// text in every mode: never collapsed, held back or cut at. They are
+// white space only at the ends of a block and of a span, which are
+// trimmed of them.
 type Mode uint8
 
 const (
@@ -44,7 +48,8 @@ const (
 	// "preserve".
 	Keep
 	// KeepLineEnds keeps line ends and collapses the rest (CSS
-	// white-space pre-line): a line end is a LineBreak.
+	// white-space pre-line): a line end is a LineBreak. A form feed is
+	// not one here: CSS collapses it with spaces and tabs.
 	KeepLineEnds
 )
 
@@ -134,15 +139,19 @@ func (b *Builder) Open(s gofastcore.Span) Span {
 }
 
 // Close closes a span: it covers the text written since it was opened,
-// less white space at its start (white space after its text is still
-// held back, not written), and nothing if that is none. A span that
+// less white space at its ends, and nothing if that is none. White space
+// here is unicode.IsSpace: a no-break space at a span's end is not the
+// span's, as it is not the block's at the block's end. A span that
 // says what the last span recorded says, with only white space between
 // them, extends it.
+//
+// A span closed, or forgotten by Reset, is not closed again: Close does
+// nothing, unless a later Open has been given its handle.
 func (b *Builder) Close(h Span) {
-	o := &b.open[h]
-	if !o.live {
+	if int(h) >= len(b.open) || !b.open[h].live {
 		return
 	}
+	o := &b.open[h]
 	o.live = false
 	b.add(o.start, o.span)
 	for n := len(b.open); n > 0 && !b.open[n-1].live; n-- {
@@ -158,12 +167,10 @@ func (b *Builder) add(start int, s gofastcore.Span) {
 	b.spans = b.record(b.spans, start, len(b.buf), s)
 }
 
-// record is add for the span from start to end, recorded in spans.
+// record is add for the span from start to end, recorded in spans, less
+// white space at its ends.
 func (b *Builder) record(spans []gofastcore.Span, start, end int, s gofastcore.Span) []gofastcore.Span {
-	start = min(start, end)
-	for start < end && white(b.buf[start]) {
-		start++
-	}
+	start, end = b.edges(min(start, end), end)
 	if start >= end {
 		return spans
 	}
@@ -178,29 +185,52 @@ func (b *Builder) record(spans []gofastcore.Span, start, end int, s gofastcore.S
 	return append(spans, s)
 }
 
-// blank reports whether t is white space only, or nothing.
+// blank reports whether t is white space only (unicode.IsSpace), or
+// nothing.
 func blank(t []byte) bool {
-	for _, c := range t {
-		if !white(c) {
-			return false
-		}
-	}
-	return true
+	return len(bytes.TrimLeftFunc(t, unicode.IsSpace)) == 0
 }
 
 // white reports whether c is white space as the builder writes it: a
-// space, a tab (kept by Keep) or a line feed.
+// space, a tab (kept by Keep) or a line feed. It decides what is held
+// back, collapsed and cut at; a no-break space is not white here, as it
+// is text that must not be collapsed or broken. A span's ends and a
+// block's ends are trimmed of all white space (edges, unicode.IsSpace).
 func white(c byte) bool { return c == ' ' || c == '\t' || c == '\n' }
 
-// OpenText returns the text of an open span written so far, less white
-// space at its start: what a reader stores of a link before it closes.
-// It is the builder's: it is good until the next call.
-func (b *Builder) OpenText(h Span) []byte {
-	start := min(b.open[h].start, len(b.buf))
-	for start < len(b.buf) && white(b.buf[start]) {
-		start++
+// edges returns start and end of a range of the text moved in past white
+// space (unicode.IsSpace) at its ends: the range a span covers.
+func (b *Builder) edges(start, end int) (int, int) {
+	for start < end {
+		r, n := rune(b.buf[start]), 1
+		if r >= utf8.RuneSelf {
+			r, n = utf8.DecodeRune(b.buf[start:end])
+		}
+		if !unicode.IsSpace(r) {
+			break
+		}
+		start += n
 	}
-	return b.buf[start:]
+	for end > start {
+		r, n := rune(b.buf[end-1]), 1
+		if r >= utf8.RuneSelf {
+			r, n = utf8.DecodeLastRune(b.buf[start:end])
+		}
+		if !unicode.IsSpace(r) {
+			break
+		}
+		end -= n
+	}
+	return start, end
+}
+
+// OpenText returns the text of an open span written so far, less white
+// space at its ends (unicode.IsSpace), as Close would give the span:
+// what a reader stores of a link before it closes. It is the builder's:
+// it is good until the next call.
+func (b *Builder) OpenText(h Span) []byte {
+	start, end := b.edges(min(b.open[h].start, len(b.buf)), len(b.buf))
+	return b.buf[start:end]
 }
 
 // hold sets the white space held back to its first n bytes, and keeps the
@@ -336,9 +366,9 @@ func (b *Builder) AppendString(t string, m Mode) {
 
 // Append adds text in mode m. It is cleaned as it is added, by
 // clean.Append with b.Flags: valid UTF-8 (a byte that is no character is
-// U+FFFD), no control characters but line feed and tab, line and page
-// separators as line feeds, and with clean.Ligatures the ligatures as
-// letters. White space is read as m says, and held back until text
+// U+FFFD), no control characters but line feed and tab, and with
+// clean.Ligatures the ligatures as letters. White space, the line ends
+// among it, is read as m says (see Mode), and held back until text
 // follows it. t is only read.
 func (b *Builder) Append(t []byte, m Mode) {
 	for i := 0; i < len(t); {
@@ -454,8 +484,9 @@ func spaceLen(t []byte, i int) int {
 }
 
 // CutPoint returns where to cut the text written (Text) so that the block
-// before the cut holds no more than limit bytes: at the last white space
-// past the first half of limit, else, for a word longer than that, at
+// before the cut holds no more than limit bytes: at the last space, tab
+// or line feed past the first half of limit (never at a no-break space),
+// else, for a word longer than that, at
 // the last character boundary at or before limit (at least one
 // character). When the text is no longer than limit, it is its length.
 func (b *Builder) CutPoint(limit int) int {
@@ -500,8 +531,9 @@ func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gof
 	b.cut = b.cut[:0]
 	for _, sp := range b.spans {
 		if sp.Start < end {
-			sp.End = min(sp.End, end)
-			b.cut = append(b.cut, sp)
+			if sp.Start, sp.End = b.edges(sp.Start, min(sp.End, end)); sp.Start < sp.End {
+				b.cut = append(b.cut, sp)
+			}
 		}
 	}
 	for _, o := range b.open {
@@ -542,10 +574,7 @@ func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gof
 			// A span across the cut starts at the next block's first
 			// text: with KeepIndent the white space before it is the
 			// block's, not the span's.
-			sp.Start, sp.End = max(sp.Start-took, 0), sp.End-took
-			for sp.Start < sp.End && white(b.buf[sp.Start]) {
-				sp.Start++
-			}
+			sp.Start, sp.End = b.edges(max(sp.Start-took, 0), sp.End-took)
 			if sp.Start < sp.End {
 				rest = append(rest, sp)
 			}
