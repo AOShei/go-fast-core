@@ -9,8 +9,17 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   tables. Text a tracked change removed, field codes, comments, notes
   inside a note and pictures follow the block as blocks of their own.
   go-fast-msbin found it (`MSBIN_TO_CORE_HIDDEN_TABLE_ROWS.md`) and
-  follows it; go-fast-odf already did. Agreed by Andrew for every
-  library. Documentation only.
+  follows it; go-fast-odf and go-fast-ooxml already did. Agreed by
+  Andrew for every library. Documentation only.
+- **Extractor rule 9 in the README:** a footnote, an endnote or a comment
+  that stands in a block follows that block as a block of its own,
+  without cutting it, in the order the notes stand in it; one in a table
+  cell follows the table. A note found by its place on the page (PDF)
+  stays where it is printed. go-fast-xml asked for it
+  (`XML_TO_CORE_RULE_8_DONE.md`). go-fast-ooxml, go-fast-msbin and
+  go-fast-rtf follow it; go-fast-odf put endnotes at the end of the body
+  and go-fast-xml cut a paragraph around some footnotes, and both change.
+  Agreed by Andrew. Documentation only.
 
 ## v0.1.31 (schema 0.2)
 
