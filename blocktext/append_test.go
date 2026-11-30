@@ -97,12 +97,8 @@ func TestAppendKeep(t *testing.T) {
 // (go-fast-xml's XML_TO_CORE_V0_1_28.md).
 func TestAppendLinear(t *testing.T) {
 	var cleaned int
-	defer func(f func([]byte, []byte, clean.Flags) ([]byte, int)) { cleanAppend = f }(cleanAppend)
-	f := cleanAppend
-	cleanAppend = func(dst, src []byte, flags clean.Flags) ([]byte, int) {
-		cleaned += len(src)
-		return f(dst, src, flags)
-	}
+	cleanCounted = &cleaned
+	defer func() { cleanCounted = nil }()
 	word := "arr" + string(rune(0xEA)) + "t "
 	for _, end := range []string{string(rune(0x80)), "\x01", "fin"} {
 		for _, m := range []Mode{Collapse, KeepLineEnds, Keep} {
@@ -113,6 +109,54 @@ func TestAppendLinear(t *testing.T) {
 			b.Finish()
 			if cleaned > 2*len(text) {
 				t.Errorf("end %q mode %d: %d bytes cleaned for %d", end, m, cleaned, len(text))
+			}
+		}
+	}
+}
+
+// appendLocal hands Append text built in a buffer of its own, as a reader
+// does with a run's text. The buffer stays on the stack unless Append's
+// text escapes.
+//
+//go:noinline
+func appendLocal(b *Builder, s string, m Mode) {
+	var buf [64]byte
+	b.Append(append(buf[:0], s...), m)
+}
+
+// appendStringLocal is appendLocal for AppendString: a short string made
+// from a buffer that does not escape stays on the stack too.
+//
+//go:noinline
+func appendStringLocal(b *Builder, s string, m Mode) {
+	var buf [64]byte
+	b.AppendString(string(append(buf[:0], s...)), m)
+}
+
+// TestAppendNoEscape checks that the text given to Append and
+// AppendString does not escape, so that a caller's buffer for it costs
+// no allocation (v0.1.29 and v0.1.30 made it escape: go-fast-msbin).
+// Each case takes another way through Append: plain text, text to clean,
+// a run in which cleaning removes a character, and Keep mode.
+func TestAppendNoEscape(t *testing.T) {
+	if testing.CoverMode() != "" {
+		t.Skip("coverage counters change allocations")
+	}
+	cases := []string{
+		"plain words here",
+		"arr" + string(rune(0xEA)) + "t and more",
+		"one " + string(rune(0x80)) + " two\x01 three",
+		"a\tb\n\nc  d",
+	}
+	for _, s := range cases {
+		for _, m := range []Mode{Collapse, KeepLineEnds, Keep} {
+			var b Builder
+			for _, f := range []func(*Builder, string, Mode){appendLocal, appendStringLocal} {
+				f(&b, s, m) // the builder's own buffers grow once
+				b.Reset()
+				if n := testing.AllocsPerRun(20, func() { f(&b, s, m); b.Reset() }); n != 0 {
+					t.Errorf("mode %d, %q: %v allocations a call", m, s, n)
+				}
 			}
 		}
 	}

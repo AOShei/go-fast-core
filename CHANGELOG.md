@@ -2,16 +2,47 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.1.31 (schema 0.2)
 
+A fix of v0.1.29's `Append`, reported by go-fast-msbin
+(`MSBIN_TO_CORE_V0_1_29.md`). The output does not change.
+
+- **The text given to `Append` and `AppendString` no longer escapes to
+  the heap.** Since v0.1.29 it did, in every mode, so that a reader that
+  builds a run's text in a buffer of its own and hands it over lost the
+  stack for that buffer: go-fast-msbin counted 178,451 more allocations
+  over its 510 presentations, 4.3 % of the batch's. v0.1.28 had none.
+  Two things in v0.1.29's fix made it escape, each on its own: calling
+  `clean.Append` through a package variable, so that a test could count
+  what it is given, and `bytes.Split` in the fallback that reads a run
+  again a word at a time, which keeps slices of the text in a slice on
+  the heap. `cleanAppend` is now a function that calls `clean.Append`
+  directly, counting only when a test sets a counter, and the fallback
+  walks the words with `bytes.IndexByte`. `AppendClean` was not
+  affected.
+- **`TestAppendNoEscape`** hands `Append` and `AppendString` text built
+  in a caller's own stack buffer, in every mode and each way through
+  `Append` (plain text, text to clean, a run in which cleaning removes a
+  character), and fails on any allocation. It fails on v0.1.30, one
+  allocation a call. It holds the effect itself, on every system, Go
+  version and 32-bit job of CI, where a check of the compiler's
+  `-gcflags=-m` wording would pass unseen if that wording changed.
+- **Measured.** Instructions per byte against v0.1.30: plain text the
+  same (English 16.4 against 16.6 in `Collapse` mode, 8.6 against 8.7
+  in `Keep`; French and Russian within 0.1); a run in which cleaning
+  removes a character, 103 against 109, as the slice of words is no
+  longer made, and still the same for 500 words and for 16,000.
+  go-fast-html, -odf and -rtf give the same output on this as on their
+  releases for every corpus file (10,313 dev, 3,414 held-out, spans
+  on). Fuzzing found nothing: `FuzzShown` 91.8M inputs, `FuzzPairs`
+  54.4M and `FuzzBuilder` 100.0M, 3 minutes each.
 - **A statement of v0.1.30 corrected** (marked "Corrected" in its
   section): its line on go-fast-ooxml's `tableText`, which called a
   fault the empty line a Word row rightly leaves when only its cells'
   text is hidden. go-fast-ooxml corrected that; the gap is elsewhere: a
   row hidden by its own switch, `w:trPr/w:hidden` (ECMA-376 Part 1,
   17.4.20), is not read. `CORE_HIDDEN_TABLE_ROWS.md` asks go-fast-ooxml
-  and go-fast-msbin to read it. Documentation only: the code does not
-  change.
+  and go-fast-msbin to read it. Core's code does not change for it.
 
 ## v0.1.30 (schema 0.2)
 
