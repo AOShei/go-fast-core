@@ -2,6 +2,16 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **Extractor rule 8 in the README:** the text of a block made of
+  paragraphs (a note, a comment, a cell) is those paragraphs and their
+  tables. Text a tracked change removed, field codes, comments, notes
+  inside a note and pictures follow the block as blocks of their own.
+  go-fast-msbin found it (`MSBIN_TO_CORE_HIDDEN_TABLE_ROWS.md`) and
+  follows it; go-fast-odf already did. Agreed by Andrew for every
+  library. Documentation only.
+
 ## v0.1.31 (schema 0.2)
 
 A fix of v0.1.29's `Append`, reported by go-fast-msbin
