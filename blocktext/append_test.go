@@ -94,7 +94,7 @@ func TestAppendKeep(t *testing.T) {
 // Append cleans each byte of a run twice at most, also when cleaning
 // removes a character from a long run of words: v0.1.28 cleaned the run
 // again from each word to its end, which took the square of its length
-// (go-fast-xml's XML_TO_CORE_V0_1_28.md).
+// (found by go-fast-xml).
 func TestAppendLinear(t *testing.T) {
 	var cleaned int
 	cleanCounted = &cleaned

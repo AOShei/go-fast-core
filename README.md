@@ -380,6 +380,17 @@ ro := &gofastcore.RenderOptions{}
 render.Apply(ro)
 ```
 
+`-stored` and `-exclude-display` take an optional value:
+
+| Given | `-stored` | `-exclude-display` |
+|---|---|---|
+| the flag alone, `=true` or `=all` | every kind (`Stored`) | every reason (`DisplayAny`) |
+| `=false` or `=` (empty) | off | off |
+| names separated by `,` or `+` (`=markup_comment,field_code`, `=hidden`) | those kinds only (`StoredKinds`), in the stored part or in any other | those reasons only |
+| a name that is not a kind or a reason | an error that lists the kinds (`StoredKindNames()`) | an error that lists the reasons (`hidden`, `no_ink`) |
+
+All five flags are in every command, even where the library itself never writes that content: an embedded document read through `ExtractChild` may. A command may add a note of its own to a help text with `flags.Lookup(name).Usage += " (...)"`.
+
 ### Decompression
 
 Package `inflate` (`github.com/AOShei/go-fast-core/inflate`) decompresses deflate streams held in memory, about twice as fast as the standard library: on the deflated members of 3,783 ODT, ODS and ODP files, 3,770 MB/s against `compress/flate`'s 1,740. It came from go-fast-pdf, where it was written and measured. It uses the standard library only.
