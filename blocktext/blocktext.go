@@ -645,13 +645,23 @@ func (b *Builder) appendModes(t []byte, m Mode) {
 					// word. Each byte is cleaned twice at most.
 					b.pend = append(b.pend[:0], b.buf[before:written]...)
 					b.buf = b.buf[:before]
-					for k, w := range bytes.Split(t[i:j], []byte{' '}) {
-						if k > 0 && m == Keep {
+					// Not bytes.Split: it would keep slices of t on the
+					// heap, so that t escapes (TestAppendNoEscape).
+					for w, first := t[i:j], true; ; first = false {
+						e := bytes.IndexByte(w, ' ')
+						if e < 0 {
+							e = len(w)
+						}
+						if !first && m == Keep {
 							b.pend = append(b.pend, ' ')
-						} else if k > 0 {
+						} else if !first {
 							b.space()
 						}
-						b.appendWord(w)
+						b.appendWord(w[:e])
+						if e == len(w) {
+							break
+						}
+						w = w[e+1:]
 					}
 					i = j
 					continue
@@ -697,9 +707,20 @@ func (b *Builder) appendModes(t []byte, m Mode) {
 	}
 }
 
-// cleanAppend is clean.Append, which a test replaces to count what is
-// cleaned (TestAppendLinear).
-var cleanAppend = clean.Append
+// cleanAppend is clean.Append, counting what it is given when a test
+// asks (TestAppendLinear). It is a function, not a variable holding
+// clean.Append: a call through a variable makes t escape to the heap,
+// in Append and in every caller's buffer (TestAppendNoEscape).
+func cleanAppend(dst, t []byte, f clean.Flags) ([]byte, int) {
+	if cleanCounted != nil {
+		*cleanCounted += len(t)
+	}
+	return clean.Append(dst, t, f)
+}
+
+// cleanCounted, when set by a test, counts the bytes given to
+// clean.Append.
+var cleanCounted *int
 
 // appendWord writes a word that is not plain ASCII, cleaned: after the
 // white space held back, which is held again if nothing is left of the
