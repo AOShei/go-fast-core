@@ -59,8 +59,13 @@ func String(b []byte, flags Flags) (s string, removed int) {
 // Plain reports whether b is printable ASCII, with line feeds and tabs:
 // text that obeys the conventions as it stands, apart from trimming.
 func Plain(b []byte) bool {
-	for _, c := range b {
-		if c >= 0x80 || (c < 0x20 && c != '\n' && c != '\t') || c == 0x7F {
+	// Printable ASCII found eight bytes at a time, as Append finds it; a
+	// byte that stops it is a line feed or tab, or b is not plain.
+	for i := 0; i < len(b); i++ {
+		if i += printable(b[i:]); i == len(b) {
+			break
+		}
+		if c := b[i]; c != '\n' && c != '\t' {
 			return false
 		}
 	}

@@ -575,12 +575,18 @@ func (b *Builder) AppendString(t string, m Mode) {
 //
 // In Keep mode it is clean.Append and AppendClean, one pass over t: Keep
 // writes white space as clean leaves it, line ends as line feeds, so the
-// two give the same text (TestAppendKeep holds them to it).
+// two give the same text (TestAppendKeep holds them to it). Text that is
+// plain (clean.Plain) is written as it is, without the copy.
 func (b *Builder) Append(t []byte, m Mode) {
 	if sh := b.follow(); sh != nil {
 		sh.Append(t, m)
 	}
 	if m == Keep {
+		if clean.Plain(t) {
+			// Text clean leaves as it is: written once, not copied first.
+			b.appendClean(t)
+			return
+		}
 		var removed int
 		b.scratch, removed = cleanAppend(b.scratch[:0], t, b.Flags)
 		b.Removed += removed

@@ -2,6 +2,50 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.1.30 (schema 0.2)
+
+Three things go-fast-ooxml asked (`OOXML_TO_CORE_V0_1_29.md`), with
+Andrew's go-ahead.
+
+- **`Lines.AddTable` writes a table among joined lines,** as the plain
+  text renderer writes one: rows on lines, cells separated by tabs, a tab
+  or line feed in a cell a space, so that a row is one line and the
+  spans' offsets stay those of the cells. Its display regions become
+  spans so that taking them out gives the table shown: a region of whole
+  rows covers each row with the line break that sets it apart (before
+  it, or after it for the first row), one of whole columns each cell
+  with its tab (before it, or after it for the first column), and any
+  other region its cells' text, as hidden cells still stand in the
+  table. go-fast-odf's `tableLine` and go-fast-ooxml's `tableText` did
+  this each their own way (ooxml's left an empty line where a hidden row
+  was); both move to it, and go-fast-msbin uses it.
+- **`Append` in `Keep` mode writes plain text without copying it
+  first:** text that cleaning leaves as it is (`clean.Plain`: printable
+  ASCII, line feeds and tabs) goes to `AppendClean`'s writing directly,
+  as go-fast-ooxml's Word reader did, so that it can call `Append`.
+  `clean.Plain` finds printable ASCII eight bytes at a time, as
+  `clean.Append` does, where it looked at each byte. Instructions per
+  byte of prose in `Keep` mode, against v0.1.29: English 8.7 against
+  10.5 (17 % fewer); French and Russian about 2 % more, the cost of a
+  check that fails at their first letter beyond ASCII. The output does
+  not change; `TestPlainByDefinition` holds `Plain` to its definition.
+- **Two conventions in the README's rules for extractor authors**,
+  agreed by Andrew with go-fast-ooxml and go-fast-msbin:
+  - a table in a header or footer is one block, written as lines, its
+    cells text (a cell with hidden text hidden whole, its formatting
+    and links not kept);
+  - a note is hidden only when the hidden switch covers the note's own
+    content: not a footnote whose reference mark alone is hidden, nor a
+    comment on hidden text; pictures and text boxes in a hidden run are.
+
+  The README also says that paragraphs made into one block are joined by
+  `Lines`.
+- **Measured.** go-fast-html, go-fast-odf and go-fast-rtf give the same
+  output on this as on their releases for every corpus file (10,313 dev,
+  3,414 held-out, spans on), and go-fast-odf on `AddTable` too. Fuzzing
+  found nothing: `FuzzShown` 60.7M inputs, `FuzzPairs` 25.6M,
+  `FuzzBuilder` 51.9M, 3 minutes each.
+
 ## v0.1.29 (schema 0.2)
 
 A fix of v0.1.28's `Append`, reported by go-fast-xml

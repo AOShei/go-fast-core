@@ -10,7 +10,8 @@ import (
 
 // Lines joins lines into the text of one block, a line feed between two:
 // the paragraphs of a note, a comment, a footnote, a header or a table
-// cell, a title of several paragraphs, a table written as lines. Each line
+// cell, a title of several paragraphs, a table written as lines
+// (AddTable). Each line
 // comes with its spans and the display reasons that hold for all of it,
 // as the block it was built as has them (Block.Spans, and
 // Block.DisplayWhole). Its zero value is ready to use; after Finish it is
@@ -69,6 +70,87 @@ func (l *Lines) Add(label, text string, spans []gofastcore.Span, whole gofastcor
 		sp.End += at
 		l.spans = append(l.spans, sp)
 	}
+}
+
+// AddTable appends a table as lines, as the plain text renderer writes
+// one: rows on lines, cells separated by tabs, and in a cell a tab or a
+// line feed written as a space, so that a row is one line. whole is the
+// reasons that hold for all of the table (Block.DisplayWhole); its
+// display regions (Table.Display) become spans, so that taking them out
+// gives the table shown: a region of whole rows covers each row with the
+// line break that sets it apart (the one before it, or after it for the
+// first row), one of whole columns each cell with its tab (before it, or
+// after it for the first column), and any other region its cells' text,
+// as hidden cells still stand in the table. A table of white space only
+// is left out.
+func (l *Lines) AddTable(t *gofastcore.Table, whole gofastcore.Display) {
+	var buf []byte
+	at := make([][][2]int, len(t.Rows)) // each cell's text in buf
+	cols := 0
+	for i, row := range t.Rows {
+		if i > 0 {
+			buf = append(buf, '\n')
+		}
+		cols = max(cols, len(row))
+		at[i] = make([][2]int, len(row))
+		for j, cell := range row {
+			if j > 0 {
+				buf = append(buf, '\t')
+			}
+			at[i][j][0] = len(buf)
+			for k := 0; k < len(cell); k++ {
+				c := cell[k]
+				if c == '\t' || c == '\n' || c == '\r' {
+					c = ' '
+				}
+				buf = append(buf, c)
+			}
+			at[i][j][1] = len(buf)
+		}
+	}
+	if blank(buf) {
+		return
+	}
+	var spans []gofastcore.Span
+	add := func(start, end int, d gofastcore.Display) {
+		start, end = max(start, 0), min(end, len(buf))
+		if start < end {
+			spans = append(spans, gofastcore.Span{Start: start, End: end, Display: d})
+		}
+	}
+	for _, d := range t.Display {
+		r1, c1 := min(d.Row+max(d.RowSpan, 1), len(at)), d.Col+max(d.ColSpan, 1)
+		wholeRows := d.Col == 0 && c1 >= cols
+		wholeCols := d.Row == 0 && r1 >= len(at)
+		for i := d.Row; i < r1; i++ {
+			row := at[i]
+			if len(row) == 0 {
+				continue
+			}
+			if wholeRows {
+				start, end := row[0][0], row[len(row)-1][1]
+				if i > 0 {
+					start-- // the line break before the row
+				} else if i+1 < len(at) {
+					end++ // the one after it
+				}
+				add(start, end, d.Display)
+				continue
+			}
+			for j := d.Col; j < c1 && j < len(row); j++ {
+				start, end := row[j][0], row[j][1]
+				switch {
+				case !wholeCols:
+				case j > 0:
+					start-- // the tab before the cell
+				case j+1 < len(row):
+					end++ // the one after it
+				}
+				add(start, end, d.Display)
+			}
+		}
+	}
+	l.Add("", string(buf), spans, whole)
 }
 
 // breakTo gives the line break at p to the span of reasons d that the

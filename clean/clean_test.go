@@ -234,3 +234,34 @@ func TestAppendAsByRunes(t *testing.T) {
 		check(b)
 	}
 }
+
+// Plain, which finds printable ASCII eight bytes at a time, says what
+// its definition says, a byte at a time: printable ASCII, line feeds and
+// tabs.
+func TestPlainByDefinition(t *testing.T) {
+	plain := func(b []byte) bool {
+		for _, c := range b {
+			if c >= 0x80 || (c < 0x20 && c != '\n' && c != '\t') || c == 0x7F {
+				return false
+			}
+		}
+		return true
+	}
+	r := rand.New(rand.NewPCG(41, 42))
+	for i := range 200000 {
+		b := make([]byte, r.IntN(40))
+		for k := range b {
+			switch r.IntN(10) {
+			case 0:
+				b[k] = byte(r.IntN(256))
+			case 1:
+				b[k] = "\n\t"[r.IntN(2)]
+			default:
+				b[k] = byte(0x20 + r.IntN(0x5F))
+			}
+		}
+		if got, want := Plain(b), plain(b); got != want {
+			t.Fatalf("%d: Plain(%q) = %v, want %v", i, b, got, want)
+		}
+	}
+}
