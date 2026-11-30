@@ -281,6 +281,10 @@ Exclusion cuts exactly the ranges that carry the reason.
    - In OpenDocument, `text:note-body` stands inside the hidden span, so the switch covers it and the note is hidden.
    - A comment on hidden text is not hidden.
    - Pictures and text boxes in a hidden run are hidden: the run holds them.
+8. **The text of a block made of paragraphs (rule 5) is those paragraphs and their tables, and nothing else.**
+   - What else stands among them follows the block as blocks of their own, as it would follow a paragraph: text a tracked change removed, field codes, comments, notes inside a note, and pictures.
+   - A footnote reading "Note kept, page 7." with a word a tracked change removed and a `PAGE` field gives a footnote block `Note kept, page 7.`, followed by the removed word and the field code as notes. It does not give `Note kept, page 7.\ngone\nPAGE`.
+   - For a table cell, they follow the table.
 
 ## Extractor interface
 
