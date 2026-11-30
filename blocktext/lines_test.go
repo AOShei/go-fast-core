@@ -138,3 +138,52 @@ func TestLinesRandom(t *testing.T) {
 		}
 	}
 }
+
+// A table among lines: rows on lines, cells by tabs, a line feed or tab in
+// a cell a space; its display regions taken out give the table shown.
+func TestLinesAddTable(t *testing.T) {
+	h := gofastcore.DisplayHidden
+	region := func(r, c, rs, cs int) gofastcore.DisplayCells {
+		return gofastcore.DisplayCells{Row: r, Col: c, RowSpan: rs, ColSpan: cs, Display: h}
+	}
+	rows := [][]string{{"a", "x", "b"}, {"c", "y", "d"}, {"e", "z", "f"}}
+	for _, c := range []struct {
+		name    string
+		before  string
+		rows    [][]string
+		regions []gofastcore.DisplayCells
+		whole   gofastcore.Display
+		text    string
+		shown   string
+	}{
+		{"hidden middle row", "", rows, []gofastcore.DisplayCells{region(1, 0, 1, 3)},
+			0, "a\tx\tb\nc\ty\td\ne\tz\tf", "a\tx\tb\ne\tz\tf"},
+		{"hidden first row", "", rows, []gofastcore.DisplayCells{region(0, 0, 1, 3)},
+			0, "a\tx\tb\nc\ty\td\ne\tz\tf", "c\ty\td\ne\tz\tf"},
+		{"hidden middle column", "", rows, []gofastcore.DisplayCells{region(0, 1, 3, 1)},
+			0, "a\tx\tb\nc\ty\td\ne\tz\tf", "a\tb\nc\td\ne\tf"},
+		{"hidden first column", "", rows, []gofastcore.DisplayCells{region(0, 0, 3, 1)},
+			0, "a\tx\tb\nc\ty\td\ne\tz\tf", "x\tb\ny\td\nz\tf"},
+		{"one hidden cell stands", "", rows, []gofastcore.DisplayCells{region(1, 1, 1, 1)},
+			0, "a\tx\tb\nc\ty\td\ne\tz\tf", "a\tx\tb\nc\t\td\ne\tz\tf"},
+		{"line feed and tab in a cell", "", [][]string{{"one\ntwo", "p\tq"}}, nil,
+			0, "one two\tp q", "one two\tp q"},
+		{"table hidden whole, after a line", "Note.", rows, nil,
+			h, "Note.\na\tx\tb\nc\ty\td\ne\tz\tf", "Note."},
+		{"white only", "Note.", [][]string{{" ", ""}}, nil, 0, "Note.", "Note."},
+	} {
+		var l Lines
+		if c.before != "" {
+			l.Add("", c.before, nil, 0)
+		}
+		l.AddTable(&gofastcore.Table{Rows: c.rows, Display: c.regions}, c.whole)
+		text, spans, display := l.Finish()
+		blk := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Spans: spans, Display: display}
+		if text != c.text {
+			t.Errorf("%s: %q, want %q", c.name, text, c.text)
+		}
+		if got := blk.DisplayedText(gofastcore.DisplayHidden); got != c.shown {
+			t.Errorf("%s: %q %+v shows %q, want %q", c.name, text, spans, got, c.shown)
+		}
+	}
+}
