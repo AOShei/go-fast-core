@@ -20,6 +20,14 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   go-fast-rtf follow it; go-fast-odf put endnotes at the end of the body
   and go-fast-xml cut a paragraph around some footnotes, and both change.
   Agreed by Andrew. Documentation only.
+- **Rules 8 and 9, notes attached to objects** (go-fast-ooxml's
+  questions, `OOXML_TO_CORE_RULE_9.md`): a note the file attaches to an
+  object follows that object's blocks (a comment on a shape, its text; a
+  comment on a sheet's cell, that cell, or its table). One attached only
+  to a point of the page, or to the page, follows the page's content.
+  Rule 8's "they follow the table" reaches what the file writes inside a
+  cell, not a drawing a sheet anchors at a cell. Agreed by Andrew.
+  Documentation only.
 
 ## v0.1.31 (schema 0.2)
 

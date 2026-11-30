@@ -284,11 +284,12 @@ Exclusion cuts exactly the ranges that carry the reason.
 8. **The text of a block made of paragraphs (rule 5) is those paragraphs and their tables, and nothing else.**
    - What else stands among them follows the block as blocks of their own, as it would follow a paragraph: text a tracked change removed, field codes, comments, notes inside a note, and pictures.
    - A footnote reading "Note kept, page 7." with a word a tracked change removed and a `PAGE` field gives a footnote block `Note kept, page 7.`, followed by the removed word and the field code as notes. It does not give `Note kept, page 7.\ngone\nPAGE`.
-   - For a table cell, they follow the table.
+   - For a table cell, they follow the table. This reaches what the file writes inside the cell. A drawing a sheet anchors at a cell (a shape, a picture, a chart drawn over the sheet) is not in the cell, and stays at the cell it is anchored to.
 9. **A note follows the block it stands in.**
    - A footnote, an endnote or a comment that stands in a block's text, by a reference to it or written there, is a block of its own after that block. It does not cut the block in two, and it does not wait for the end of the document or of the page.
    - Several notes in one block follow it in the order in which they stand in it.
    - A note in a label (a list label, a heading's number) follows the block the label marks. A note in a table cell follows the table (rule 8).
+   - A note the file attaches to an object rather than to text follows that object's blocks. A comment on a shape follows the shape's text; a comment on a sheet's cell stands at that cell (after the table, for a table's cell: rule 8). One whose shape gives no block, or one attached only to a point of the page or to the page as a whole, follows the page's own content.
    - A note found by its place on the page rather than by a reference, as in a PDF, stays where it is printed.
 
 ## Extractor interface
