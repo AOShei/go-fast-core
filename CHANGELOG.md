@@ -2,6 +2,17 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **A statement of v0.1.30 corrected** (marked "Corrected" in its
+  section): its line on go-fast-ooxml's `tableText`, which called a
+  fault the empty line a Word row rightly leaves when only its cells'
+  text is hidden. go-fast-ooxml corrected that; the gap is elsewhere: a
+  row hidden by its own switch, `w:trPr/w:hidden` (ECMA-376 Part 1,
+  17.4.20), is not read. `CORE_HIDDEN_TABLE_ROWS.md` asks go-fast-ooxml
+  and go-fast-msbin to read it. Documentation only: the code does not
+  change.
+
 ## v0.1.30 (schema 0.2)
 
 Three things go-fast-ooxml asked (`OOXML_TO_CORE_V0_1_29.md`), with
@@ -17,8 +28,12 @@ Andrew's go-ahead.
   with its tab (before it, or after it for the first column), and any
   other region its cells' text, as hidden cells still stand in the
   table. go-fast-odf's `tableLine` and go-fast-ooxml's `tableText` did
-  this each their own way (ooxml's left an empty line where a hidden row
-  was); both move to it, and go-fast-msbin uses it.
+  this each their own way; both move to it, and go-fast-msbin uses it.
+  (Corrected: this said ooxml's "left an empty line where a hidden row
+  was". A Word row whose cells' text is hidden still stands, so its empty
+  line is right. What ooxml's reader lacks is the row's own switch,
+  `w:trPr/w:hidden`, which it does not read; once read, it is a region
+  of a whole row, which `AddTable` takes out with its line break.)
 - **`Append` in `Keep` mode writes plain text without copying it
   first:** text that cleaning leaves as it is (`clean.Plain`: printable
   ASCII, line feeds and tabs) goes to `AppendClean`'s writing directly,
