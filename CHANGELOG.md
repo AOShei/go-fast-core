@@ -4,6 +4,18 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## Unreleased
 
+- **Schema 0.3** (Andrew, 2026-12-01). Core's rule: the schema version
+  changes when a field is removed or its meaning changes. Since 0.2 the
+  stored kind `generator` was removed (Validate rejects it), `Continued`
+  narrowed (never within a part: go-fast is not a chunker) and
+  `part.no_text` was fixed at info. A document written by an earlier
+  version with `stored=generator` says 0.2 and is told apart.
+- **Stored kind `building_block`** with `AttrGallery` (`gallery`): a
+  reusable piece a document or template keeps for its author and does not
+  show in its body (a Word glossary entry: AutoText, a cover page, a text
+  box, the placeholder text of a content control), with its name in
+  `name`. Andrew: such entries are content and are extracted into the
+  stored part, not only counted in `input.unread_content`.
 - **`Image.Href` is given whatever `Options.Spans` says** (Andrew,
   2026-12-01): it belongs to the image, as its ID does, not to the spans
   over text. go-fast-ooxml, go-fast-msbin and go-fast-rtf gave it so;

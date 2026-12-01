@@ -125,6 +125,10 @@ const (
 	// AttrName is the name the source gives a table, a pivot table or a
 	// chart ("SalesTable").
 	AttrName = "name"
+	// AttrGallery is the gallery a building block belongs to, as the
+	// source names it ("placeholder", "coverPg", "autoTxt", "txtBox"), on a
+	// block marked StoredBuildingBlock.
+	AttrGallery = "gallery"
 	// AttrRole says what a block stands for when its kind alone does not
 	// say: a table that is not a grid of cells the source shows as such,
 	// the headers of a message, a block of a signature. One of the Role*
@@ -224,6 +228,12 @@ const (
 	// StoredStructuredData: data a page carries for programs and does
 	// not show: a JSON-LD script, the items of microdata or RDFa.
 	StoredStructuredData = "structured_data"
+	// StoredBuildingBlock: a reusable piece a document or template keeps
+	// for its author to insert and does not show in its body: a Word
+	// glossary entry (AutoText, a cover page, a text box, the placeholder
+	// text of a content control), with its name in Attrs[AttrName] and its
+	// gallery in Attrs[AttrGallery]. In the stored part.
+	StoredBuildingBlock = "building_block"
 	// StoredShapeData: the data a shape of a drawing carries and does not
 	// draw (Visio's shape data, a row per label), a table after the
 	// shape's own text in its page.
@@ -238,7 +248,7 @@ var storedKindNames = []string{
 	StoredPivotCache, StoredDefinedName, StoredDocumentVariable, StoredCustomXML,
 	StoredFieldCode, StoredMacro, StoredMarkupComment, StoredFormField, StoredAfterEnd,
 	StoredManifestItem, StoredStylesheet, StoredCustomProperty, StoredStructuredData,
-	StoredShapeData, StoredLinkedData,
+	StoredBuildingBlock, StoredShapeData, StoredLinkedData,
 }
 
 // StoredKindNames returns every value of Attrs[AttrStored], for a command

@@ -75,7 +75,7 @@ func TestJSONRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{
-		`"kind":"page"`, `"kind":"list_item"`, `"style":"bold+italic"`, `"schema_version":"0.2"`,
+		`"kind":"page"`, `"kind":"list_item"`, `"style":"bold+italic"`, `"schema_version":"0.3"`,
 		`"origin":"inferred"`, `"severity":"warning"`, `"number":42`, `"outline":[`,
 	} {
 		if !strings.Contains(string(data), s) {
