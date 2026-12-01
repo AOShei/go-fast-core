@@ -2,6 +2,16 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **`oleobject.Inspect`: a storage whose only stream that could hold the
+  file is empty is the object itself** (`Storage`, handed on whole as
+  application/x-ole-storage), no longer `Contents` (or `Native`,
+  `Package`) of size 0: an empty CONTENTS beside another program's own
+  streams (CorelDRAW's, WordPerfect's `\x03WP61` and `\x03META`) gave
+  the child extractor nothing to read. go-fast-odf found 10 such objects
+  in its bench set and keeps a fallback until it re-pins.
+
 ## v0.2.1 (schema 0.3)
 
 - **Stored kind `element_data`** (Andrew, 2026-12-01): values an element

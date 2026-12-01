@@ -152,13 +152,10 @@ func Inspect(f *cfb.File, label string, path ...string) Object {
 		o.Kind, o.Size = Contents, size(contentStream)
 	case doc != Storage:
 		o.Kind = doc
-	case stream(nativeStream):
-		o.Kind = Native
-	case stream(packageStream):
-		o.Kind = Package
-	case stream(contentStream):
-		o.Kind = Contents
 	default:
+		// No stream holds the file (an empty CONTENTS beside another
+		// program's own streams, as CorelDRAW and WordPerfect write): the
+		// storage is the object, handed on whole.
 		o.Kind = Storage
 	}
 	switch o.Kind {
