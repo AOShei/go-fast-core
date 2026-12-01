@@ -68,7 +68,8 @@ type Block struct {
 	// the second half of a paragraph split by a page break, a table that
 	// goes on over the next page, or a piece a caller asked for (a sheet
 	// read in bands of rows). Nothing is split by size: go-fast is not a
-	// chunker (README, Series conventions). A continued table has the
+	// chunker (README, Series conventions), so a block never continues one
+	// of its own part, which Validate checks. A continued table has the
 	// columns of the table it continues; its HeaderRows count only header
 	// rows it repeats.
 	// Optional: an extractor that cannot tell leaves it false.

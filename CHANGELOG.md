@@ -18,8 +18,8 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   continues over a part boundary and for pieces a caller asks for; the
   `Table` doc no longer asks extractors to split large sheets; the csv
   and json/yaml rows of "How each format maps" describe go-fast-html as
-  it changes. `blocktext.Cut` and `CutPoint` are deprecated, kept until
-  go-fast-xml stops calling them. Documentation and comments only.
+  it changes. `blocktext.Cut` and `CutPoint` were deprecated, and are now
+  removed (below). Documentation and comments only.
 - **`ExtractChild`: the depth limit raises `limit.exceeded`** (severity
   error), no longer `child.not_extracted` (warning): reaching
   `Limits.MaxDepth` is a cut like any other, as README "Bounded input"
@@ -93,6 +93,11 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   no block is cut by size, and no library calls them since go-fast-xml
   stopped (f6ee302). `FuzzPairs` now compares `Append` and `AppendClean`
   only (its arguments are the two seeds).
+- **`Validate` rejects a `Continued` block that follows a block of its
+  kind in its own part** (CORE-3): nothing is split by size, so a block
+  only continues one of the part before. The audit's corpus run (17,308
+  documents, every library) found none. The test of continued tables
+  now puts each piece in a part of its own.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

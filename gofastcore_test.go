@@ -790,15 +790,23 @@ func TestContinuedTablesAreJoined(t *testing.T) {
 		return Block{Kind: KindTable, Continued: continued, Table: &Table{HeaderRows: header, Rows: rows}}
 	}
 	d := New("xlsx")
+	// Each piece is in a part of its own: a block never continues one of
+	// its own part.
 	d.Parts = []Part{
 		{Kind: PartSheet, Number: 1, Name: "Data", Blocks: []Block{
 			table(1, false, []string{"Region", "Total"}, []string{"North", "10"}),
+		}},
+		{Kind: PartSheet, Number: 2, Name: "Data 2", Blocks: []Block{
 			table(0, true, []string{"South", "20"}, []string{"East", "30"}),
 			{Kind: KindParagraph, Text: "A note between."},
+		}},
+		{Kind: PartSheet, Number: 3, Name: "Data 3", Blocks: []Block{
 			table(0, true, []string{"not", "joined: a paragraph came between"}),
+		}},
+		{Kind: PartSheet, Number: 4, Name: "Data 4", Blocks: []Block{
 			table(0, true, []string{"three", "columns", "here"}),
 		}},
-		{Kind: PartSheet, Number: 2, Name: "More", Blocks: []Block{
+		{Kind: PartSheet, Number: 5, Name: "More", Blocks: []Block{
 			table(0, true, []string{"West", "40", "over the part boundary"}),
 		}},
 	}
@@ -819,7 +827,7 @@ func TestContinuedTablesAreJoined(t *testing.T) {
 	// With part markers a piece stays in its own part, as a table.
 	var sb strings.Builder
 	d.WriteMarkdown(&sb, &RenderOptions{PartMarkers: true})
-	if !strings.Contains(sb.String(), "<!-- sheet 2: More -->\n\n|  |  |  |\n| --- | --- | --- |\n| West |") {
+	if !strings.Contains(sb.String(), "<!-- sheet 5: More -->\n\n|  |  |  |\n| --- | --- | --- |\n| West |") {
 		t.Errorf("part markers should separate continued tables: %q", sb.String())
 	}
 }
@@ -1152,6 +1160,38 @@ func TestValidateSpanEnds(t *testing.T) {
 		d.Parts = append(d.Parts, p)
 		if err := d.Validate(); err != nil {
 			t.Errorf("display span [%d,%d): %v", sp.Start, sp.End, err)
+		}
+	}
+}
+
+// A block continues one of the part before, never one of its own part:
+// go-fast is not a chunker.
+func TestValidateContinuedInPart(t *testing.T) {
+	part := func(blocks ...Block) Part {
+		p := Part{Kind: PartPage, Number: 1, Blocks: blocks}
+		p.Finish()
+		return p
+	}
+	para := func(text string, continued bool) Block {
+		return Block{Kind: KindParagraph, Text: text, Continued: continued}
+	}
+	for _, c := range []struct {
+		name  string
+		parts []Part
+		bad   bool
+	}{
+		{"first block of a page", []Part{part(para("a", false)), part(para("b", true), para("c", false))}, false},
+		{"after a block of another kind", []Part{part(para("a", false)), part(Block{Kind: KindHeading, Level: 1, Text: "h"}, para("b", true))}, false},
+		{"after one of its kind in the part", []Part{part(para("a", false), para("b", true))}, true},
+	} {
+		doc := New("pdf")
+		for i := range c.parts {
+			c.parts[i].Number = i + 1
+		}
+		doc.Parts = c.parts
+		err := doc.Validate()
+		if (err != nil) != c.bad || err != nil && !strings.Contains(err.Error(), "continues a paragraph block of its own part") {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }

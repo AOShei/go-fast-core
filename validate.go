@@ -181,10 +181,17 @@ func (v *validator) document(d *Document, path string, top bool) {
 		if !p.Display.Valid() {
 			v.bad("%s: invalid display reasons %#x", pp, uint16(p.Display))
 		}
+		var seen [256]bool // the kinds of the blocks before, in this part
 		for j := range p.Blocks {
 			b := &p.Blocks[j]
 			bp := fmt.Sprintf("%s.blocks[%d]", pp, j)
 			v.block(b, bp)
+			if b.Continued && seen[uint8(b.Kind)] {
+				// Nothing is split by size: a block continues one of
+				// the part before, never one of its own part.
+				v.bad("%s: continues a %s block of its own part; only a block the part boundary splits is continued", bp, b.Kind)
+			}
+			seen[uint8(b.Kind)] = true
 			if b.Display&p.Display != p.Display {
 				v.bad("%s: lacks the display reasons of its part (%s); call Part.Finish", bp, p.Display)
 			}
