@@ -21,11 +21,14 @@
 //     and a replacement read as markup is read from memory, within a bound
 //     on nesting and on the bytes all expansions produce together.
 //   - By default it reads well-formed XML and stops with ErrSyntax at the
-//     first error, a prefix that is not declared included (Namespaces in
-//     XML, Prefix Declared), and an end tag matches its start tag byte for
-//     byte, so two names that differ in bytes that are not UTF-8 are two
-//     names although both read as U+FFFD. With Options.Recover it reads on
-//     through damaged markup
+//     first error. An end tag matches its start tag byte for byte, so two
+//     names that differ in bytes that are not UTF-8 are two names although
+//     both read as U+FFFD. A prefix that is not declared (Namespaces in
+//     XML, Prefix Declared) is an error: an element's at its tag; an
+//     attribute's when the attribute is read (Attr, AttrURI, AttrAny,
+//     AttrAt, AttrURIAt), which ends the scan there, and not for an
+//     attribute no caller reads, so that a tag's attributes are not all
+//     looked up. With Options.Recover it reads on through damaged markup
 //     the way a lenient reader does and counts each repair: an end tag
 //     that matches an element further out closes what is inside it, one
 //     that matches nothing is dropped, elements left open at the end are
@@ -419,24 +422,22 @@ type Scanner struct {
 	// The last prefix resolved and its binding, while the bindings in
 	// scope are those of generation gen: a document's elements and
 	// attributes mostly share one prefix, which then costs no lookup.
-	lastPrefix  []byte
-	lastBind    int32
-	lastGen     uint64
-	gen         uint64    // changes whenever the bindings in scope change
-	scratch     []byte    // decoded text of the current token
-	attrBuf     []byte    // decoded attribute values of the current token
-	fixed       []byte    // the text of the current token, made valid UTF-8 (validText)
-	ascii       bool      // the text of the token being read is known to be ASCII
-	fixValue    []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
-	namesHigh   bool      // a name in the current start tag has a byte beyond ASCII
-	raws        []rawName // the names as written of the open elements that are mended
-	declared    []byte    // attribute prefixes found declared since the declarations last changed, each after its length
-	declaredGen uint64    // the gen they were found at
-	skipping    bool      // Skip is passing over an element: text and attributes are not read
-	attrFix     [][]byte  // the attribute names made valid UTF-8, by index; nil for one that is
-	attrNested  [][]byte  // entities being expanded in an attribute value
-	endURI      []byte
-	endSpace    Space
+	lastPrefix []byte
+	lastBind   int32
+	lastGen    uint64
+	gen        uint64    // changes whenever the bindings in scope change
+	scratch    []byte    // decoded text of the current token
+	attrBuf    []byte    // decoded attribute values of the current token
+	fixed      []byte    // the text of the current token, made valid UTF-8 (validText)
+	ascii      bool      // the text of the token being read is known to be ASCII
+	fixValue   []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
+	namesHigh  bool      // a name in the current start tag has a byte beyond ASCII
+	raws       []rawName // the names as written of the open elements that are mended
+	skipping   bool      // Skip is passing over an element: text and attributes are not read
+	attrFix    [][]byte  // the attribute names made valid UTF-8, by index; nil for one that is
+	attrNested [][]byte  // entities being expanded in an attribute value
+	endURI     []byte
+	endSpace   Space
 
 	// Stats counts repairs, cuts and expansion.
 	Stats Stats
@@ -820,6 +821,12 @@ func (s *Scanner) more() bool {
 
 // Next advances to the next token and returns its kind.
 func (s *Scanner) Next() Kind {
+	if s.err != nil {
+		// Also an error found between tokens (an attribute read whose
+		// prefix is not declared): nothing more is given, not even the
+		// End of an empty-element tag.
+		return EOF
+	}
 	if s.pendingEnd {
 		s.pendingEnd = false
 		s.pop()
@@ -1813,14 +1820,15 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 	}
 	s.tag = b[:i]
 	s.push(name, colon, declares)
-	if !s.recover && !s.skipping && (s.bind == bindUndeclared || len(s.attrs) > 0) {
-		if prefix, ok := s.undeclared(); !ok {
-			if !charset.ValidUTF8(prefix) {
-				prefix, _ = mendName(prefix, nil) // for the message only
-			}
-			s.syntax(fmt.Sprintf("prefix %q is not declared", clip(prefix)))
-			return failed
+	if s.bind == bindUndeclared && !s.recover && !s.skipping {
+		// Namespaces in XML, Prefix Declared; an attribute's prefix is
+		// checked when the attribute is read (attrBind).
+		prefix := s.qname[:bytes.IndexByte(s.qname, ':')]
+		if !charset.ValidUTF8(prefix) {
+			prefix, _ = mendName(prefix, nil) // for the message only
 		}
+		s.syntax(fmt.Sprintf("prefix %q is not declared", clip(prefix)))
+		return failed
 	}
 	s.pos += i
 	s.pendingEnd = selfClose
@@ -1828,69 +1836,26 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 	return emitted // markup sets the span
 }
 
-// undeclared checks, for well-formed reading, that the prefixes of the
-// element just pushed and of its attributes are declared, as the XML
-// Namespaces specification requires (Prefix Declared); it returns the
-// first that is not. With Recover a prefix not declared is read as a
-// namespace not known (SpaceUnknown); inside an element Skip passes over,
-// whose declarations are not read, nothing is checked.
-func (s *Scanner) undeclared() ([]byte, bool) {
-	if s.bind == bindUndeclared {
-		return s.qname[:bytes.IndexByte(s.qname, ':')], false
+// attrBind resolves the prefix of an attribute that is read. In
+// well-formed reading a prefix that is not declared (Namespaces in XML,
+// Prefix Declared) ends the scan with ErrSyntax, and ok is false: the
+// prefix of an attribute is checked when the attribute is read, not for
+// every attribute of every tag. With Recover it is a namespace not known.
+// The prefix xmlns, which declares, is not looked up as a namespace.
+func (s *Scanner) attrBind(a *attr) (b int32, ok bool) {
+	prefix := s.attrPrefix(a)
+	b = s.resolveBind(prefix, false)
+	if b != bindUndeclared || s.recover || string(prefix) == "xmlns" {
+		return b, true
 	}
-	// The element's own prefix is declared; most attributes have it, and
-	// cost a comparison. The others are looked up once per tag each, and
-	// those found declared are kept until the declarations in scope
-	// change (gen), as a document uses a few prefixes throughout.
-	var own []byte
-	if len(s.local) < len(s.qname) {
-		own = s.qname[:len(s.qname)-len(s.local)-1]
+	if s.err == nil {
+		shown := prefix
+		if !charset.ValidUTF8(shown) {
+			shown, _ = mendName(shown, nil) // for the message only
+		}
+		s.syntax(fmt.Sprintf("prefix %q is not declared", clip(shown)))
 	}
-	if s.declaredGen != s.gen {
-		s.declared, s.declaredGen = s.declared[:0], s.gen
-	}
-next:
-	for i := range s.attrs {
-		a := &s.attrs[i]
-		if a.colon < 0 {
-			continue
-		}
-		prefix := s.tag[a.name : a.name+a.colon]
-		if same(prefix, own) {
-			continue
-		}
-		for d := s.declared; len(d) > 0; {
-			n := int(d[0])
-			if same(d[1:1+n], prefix) {
-				continue next
-			}
-			d = d[1+n:]
-		}
-		if string(prefix) == "xmlns" {
-			continue
-		}
-		if s.lookupBind(prefix) == bindUndeclared {
-			return prefix, false
-		}
-		if len(prefix) < 256 && len(s.declared) < 256 {
-			s.declared = append(append(s.declared, byte(len(prefix))), prefix...)
-		}
-	}
-	return nil, true
-}
-
-// same reports whether a and b hold the same bytes, compared here rather
-// than by a call: prefixes are a few bytes long.
-func same(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	return b, false
 }
 
 // tagEnd finds the end of a start tag from b[i:] for Skip, which passes
@@ -2476,7 +2441,10 @@ func (s *Scanner) attrPrefix(a *attr) []byte {
 
 // Attr returns the value of the attribute with the given namespace and
 // local name on the current Start token. An attribute written without a
-// prefix has namespace NoSpace. The value has references decoded, is
+// prefix has namespace NoSpace. By default, an attribute of that local
+// name whose prefix is not declared ends the scan with ErrSyntax, as
+// reading such an attribute does with AttrURI, AttrAny, AttrAt and
+// AttrURIAt; with Recover its namespace is SpaceUnknown. The value has references decoded, is
 // valid UTF-8 as Text is, and is good until the next call to Next.
 func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
 	for i := range s.attrs {
@@ -2484,7 +2452,11 @@ func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
 		if !s.localIs(a, local) {
 			continue
 		}
-		if s.spaceOf(s.resolveBind(s.attrPrefix(a), false)) != space {
+		b, ok := s.attrBind(a)
+		if !ok {
+			return nil, false
+		}
+		if s.spaceOf(b) != space {
 			continue
 		}
 		return s.attrValue(i), true
@@ -2514,6 +2486,11 @@ func (s *Scanner) AttrAny(local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
 		if s.localIs(a, local) {
+			if a.colon >= 0 {
+				if _, ok := s.attrBind(a); !ok {
+					return nil, false
+				}
+			}
 			return s.attrValue(i), true
 		}
 	}
@@ -2555,7 +2532,8 @@ func (s *Scanner) AttrAt(i int) (space Space, local, value []byte) {
 	if s.namesHigh {
 		local = s.fixedLocal(i, local)
 	}
-	return s.spaceOf(s.resolveBind(s.attrPrefix(a), false)), local, s.attrValue(i)
+	b, _ := s.attrBind(a)
+	return s.spaceOf(b), local, s.attrValue(i)
 }
 
 // AttrURIAt returns the i-th attribute of the current Start token: its
@@ -2578,7 +2556,8 @@ func (s *Scanner) attrURI(a *attr) []byte {
 	case a.colon >= 0 && string(prefix) == "xmlns":
 		return xmlnsNamespace
 	case a.colon >= 0:
-		return s.uriOf(s.resolveBind(prefix, false))
+		b, _ := s.attrBind(a)
+		return s.uriOf(b)
 	}
 	return nil
 }

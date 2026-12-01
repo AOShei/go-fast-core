@@ -851,16 +851,17 @@ func TestNoAllocationPerToken(t *testing.T) {
 	}
 }
 
-// A prefix not declared, on an element or an attribute, is not well-formed
-// (Namespaces in XML, Prefix Declared): an error by default, a namespace
-// not known (SpaceUnknown) with Recover. "xml" is declared by the
+// A prefix not declared is not well-formed (Namespaces in XML, Prefix
+// Declared): an element's is an error by default, at its tag; an
+// attribute's is an error when the attribute is read (Attr, AttrAt,
+// AttrURI, AttrURIAt, AttrAny), not before. With Recover either is a
+// namespace not known (SpaceUnknown). "xml" is declared by the
 // specification, and an xmlns: attribute declares.
 func TestUndeclaredPrefix(t *testing.T) {
 	for _, c := range []struct {
 		in, prefix string
 	}{
 		{`<q:r/>`, "q"},
-		{`<r q:x="1"/>`, "q"},
 		{`<r xmlns:p="u"><p:a/><q:b/></r>`, "q"},
 		{`<r><a xmlns:q="u"/><q:b/></r>`, "q"}, // out of scope
 		{`<xmlns:r/>`, "xmlns"},
@@ -874,31 +875,74 @@ func TestUndeclaredPrefix(t *testing.T) {
 		s = NewBytes([]byte(c.in), &Options{Recover: true})
 		unknown := false
 		for s.Next() != EOF {
-			if s.Kind() != Start {
-				continue
-			}
-			unknown = unknown || s.Space() == SpaceUnknown
-			for i := range s.NumAttr() {
-				if sp, _, _ := s.AttrAt(i); sp == SpaceUnknown {
-					unknown = true
-				}
-			}
+			unknown = unknown || s.Kind() == Start && s.Space() == SpaceUnknown
 		}
 		if s.Err() != nil || !unknown {
 			t.Errorf("%s with Recover: %v, unknown %v", c.in, s.Err(), unknown)
 		}
 	}
-	for _, in := range []string{`<r xml:space="preserve"/>`, `<p:r xmlns:p="u" p:a="1" xmlns:q="v" q:b="2"><q:c/></p:r>`, `<r xmlns:p="u"><p:a/></r>`} {
+	// An attribute's prefix: an error once the attribute is read, by any
+	// of the ways that give its value or namespace; none while it is not.
+	const in = `<r xmlns:p="u" p:ok="1" q:x="2" y="3"/>`
+	for name, read := range map[string]func(s *Scanner){
+		"Attr":      func(s *Scanner) { s.Attr(SpaceUnknown, "x") },
+		"AttrAny":   func(s *Scanner) { s.AttrAny("x") },
+		"AttrURI":   func(s *Scanner) { s.AttrURI("", "x") },
+		"AttrAt":    func(s *Scanner) { s.AttrAt(2) },
+		"AttrURIAt": func(s *Scanner) { s.AttrURIAt(2) },
+	} {
+		s := NewBytes([]byte(in), nil)
+		if s.Next() != Start {
+			t.Fatal(s.Err())
+		}
+		if v, ok := s.Attr(NoSpace, "y"); !ok || string(v) != "3" || s.Err() != nil {
+			t.Fatalf("%s: an unprefixed attribute: %q %v %v", name, v, ok, s.Err())
+		}
+		if _, ok := s.AttrURI("u", "ok"); !ok || s.Err() != nil {
+			t.Fatalf("%s: a declared prefix: %v", name, s.Err())
+		}
+		read(s)
+		if !errors.Is(s.Err(), ErrSyntax) || !strings.Contains(s.Err().Error(), `prefix "q" is not declared`) || s.Next() != EOF {
+			t.Errorf("%s: %v", name, s.Err())
+		}
+		s = NewBytes([]byte(in), &Options{Recover: true})
+		s.Next()
+		read(s)
+		if sp, _, v := s.AttrAt(2); s.Err() != nil || sp != SpaceUnknown || string(v) != "2" {
+			t.Errorf("%s with Recover: %v %d %q", name, s.Err(), sp, v)
+		}
+	}
+	for _, in := range []string{
+		`<r q:x="1"/>`, // not read: no error
+		`<r xml:space="preserve"/>`, `<p:r xmlns:p="u" p:a="1" xmlns:q="v" q:b="2"><q:c/></p:r>`, `<r xmlns:p="u"><p:a/></r>`,
+	} {
 		s := NewBytes([]byte(in), nil)
 		for s.Next() != EOF {
+			for i := range s.NumAttr() {
+				if _, local, _ := s.AttrAt(i); string(local) == "x" {
+					break // the attribute with the prefix not declared is not read
+				}
+			}
 		}
-		if s.Err() != nil {
+		if s.Err() != nil && in != `<r q:x="1"/>` {
 			t.Errorf("%s: %v", in, s.Err())
 		}
 	}
+	s := NewBytes([]byte(`<r q:x="1"/>`), nil)
+	for s.Next() != EOF {
+	}
+	if s.Err() != nil {
+		t.Errorf("an attribute not read: %v", s.Err())
+	}
+	// Declarations are read whatever their prefix: xmlns is not looked up.
+	s = NewBytes([]byte(`<r xmlns:p="u"/>`), nil)
+	s.Next()
+	if sp, local, _ := s.AttrAt(0); s.Err() != nil || sp != SpaceUnknown || string(local) != "p" {
+		t.Errorf("a declaration: %v %d %q", s.Err(), sp, local)
+	}
 	// Inside an element Skip passes over, whose declarations are not
 	// read, nothing is checked; after it, as before.
-	s := NewBytes([]byte(`<r><s xmlns:q="u"><q:a q:b="1"/></s><q:c/></r>`), nil)
+	s = NewBytes([]byte(`<r><s xmlns:q="u"><q:a q:b="1"/></s><q:c/></r>`), nil)
 	for s.Next() != EOF {
 		if s.Kind() == Start && string(s.Local()) == "s" {
 			s.Skip()
