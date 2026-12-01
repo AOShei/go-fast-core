@@ -234,6 +234,14 @@ const (
 	// text of a content control), with its name in Attrs[AttrName] and its
 	// gallery in Attrs[AttrGallery]. In the stored part.
 	StoredBuildingBlock = "building_block"
+	// StoredElementData: values an element of a document carries for
+	// programs and does not show: an attribute whose value is a code or a
+	// keyword (a link's type or audience, a language tag), or a label a
+	// reading profile gives an element (which of two readings is the
+	// original and which the correction). The source attribute or label in
+	// Attrs[AttrName]. Text a reader is shown (a link's title, an image's
+	// alternative text) is not this: it is a note of type attribute.
+	StoredElementData = "element_data"
 	// StoredShapeData: the data a shape of a drawing carries and does not
 	// draw (Visio's shape data, a row per label), a table after the
 	// shape's own text in its page.
@@ -248,7 +256,7 @@ var storedKindNames = []string{
 	StoredPivotCache, StoredDefinedName, StoredDocumentVariable, StoredCustomXML,
 	StoredFieldCode, StoredMacro, StoredMarkupComment, StoredFormField, StoredAfterEnd,
 	StoredManifestItem, StoredStylesheet, StoredCustomProperty, StoredStructuredData,
-	StoredBuildingBlock, StoredShapeData, StoredLinkedData,
+	StoredBuildingBlock, StoredElementData, StoredShapeData, StoredLinkedData,
 }
 
 // StoredKindNames returns every value of Attrs[AttrStored], for a command
