@@ -36,8 +36,8 @@
 //     40-60 yields parts numbered 40 to 60.
 //   - A block that runs across a part boundary is either assigned to the
 //     part where it starts or split, with Continued set on the later piece.
-//     A table too large for one block is split by rows within its part,
-//     with Continued set on the later pieces.
+//     Nothing else is split: a block or a table is never cut by size or
+//     count. go-fast is not a text splitter or chunker.
 //   - Partial extraction returns a Document with warnings, not an error.
 //     Errors are for input that yields nothing usable.
 //   - Content the file declares not shown or not inked is extracted like

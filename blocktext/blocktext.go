@@ -1225,6 +1225,10 @@ func (b *Builder) give(p, q int) {
 // else, for a word longer than that, at
 // the last character boundary at or before limit (at least one
 // character). When the text is no longer than limit, it is its length.
+//
+// Deprecated: go-fast is not a text splitter (README, Series conventions):
+// no block is cut by size. Kept until go-fast-xml no longer calls it, then
+// removed; no other library may use it.
 func (b *Builder) CutPoint(limit int) int {
 	if len(b.buf) <= limit {
 		return len(b.buf)
@@ -1256,6 +1260,8 @@ func (b *Builder) CutPoint(limit int) int {
 // source offset of the word is known there): when the text's last white
 // space is at pos-1, Cut(pos-1) keeps the word whole for the next block,
 // and took is pos.
+//
+// Deprecated: see CutPoint. Kept until go-fast-xml no longer calls it.
 func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gofastcore.Display, took int) {
 	at = min(max(at, 0), len(b.buf))
 	took = at

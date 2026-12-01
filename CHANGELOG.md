@@ -2,6 +2,20 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **go-fast is not a text splitter or chunker** (Andrew, 2026-12-01): a
+  series convention in the README. No library splits text, a block or a
+  table by size or count; blocks follow the document's structure and are
+  citable to their place in the source. Chunking is the consumer's job,
+  tuned to its embedding model. Contract rule 6 loses "a table too large
+  for one block is split by rows"; `Continued` is for what the source
+  continues over a part boundary and for pieces a caller asks for; the
+  `Table` doc no longer asks extractors to split large sheets; the csv
+  and json/yaml rows of "How each format maps" describe go-fast-html as
+  it changes. `blocktext.Cut` and `CutPoint` are deprecated, kept until
+  go-fast-xml stops calling them. Documentation and comments only.
+
 ## v0.1.34 (schema 0.2)
 
 - **`UnreadContentMessage(items []Unread)`**, with `Unread{N int; One,

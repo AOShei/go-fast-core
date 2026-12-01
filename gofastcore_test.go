@@ -779,9 +779,11 @@ func TestValidateLigaturesEverywhere(t *testing.T) {
 	}
 }
 
-// A table too long for one block is split by rows, and the later pieces
-// say that they continue it: within a part, or over a part boundary. The
-// renderers run them on as rows of one table where the columns match.
+// A table the source continues over a part boundary (a table over two
+// pages), or that a caller asked for in pieces (a sheet in bands of rows),
+// has its later pieces say that they continue it. The renderers run them
+// on as rows of one table where the columns match. (Nothing splits a table
+// by size; the renderers' rule is tested on any continued table.)
 func TestContinuedTablesAreJoined(t *testing.T) {
 	table := func(header int, continued bool, rows ...[]string) Block {
 		return Block{Kind: KindTable, Continued: continued, Table: &Table{HeaderRows: header, Rows: rows}}
