@@ -102,9 +102,17 @@ import (
 // Attrs["stored"], Attrs["type"] on a note and Attrs["role"] are closed
 // sets.
 //
-// The schema version is not the module version: module v0.1.0 writes
-// schema 0.2.
-const SchemaVersion = "0.2"
+// 0.3 (2026-12-01, module v0.2.0): the stored kind "generator" was removed
+// (the program that wrote a file is Metadata.Application only) and Validate
+// rejects it; Continued narrowed to what the source continues over a part
+// boundary and pieces a caller asks for (Validate rejects a block that
+// continues one in its own part: go-fast is not a chunker); part.no_text is
+// severity info. Added: Image.Href, the stored kinds structured_data and
+// building_block.
+//
+// The schema version is not the module version: module v0.2.0 writes
+// schema 0.3.
+const SchemaVersion = "0.3"
 
 // Document is the output of every go-fast-* extractor.
 type Document struct {

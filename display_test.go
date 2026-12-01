@@ -270,7 +270,7 @@ func TestDisplayRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), `"hidden_checked"`) || !strings.Contains(string(data), `"schema_version":"0.2"`) {
+	if strings.Contains(string(data), `"hidden_checked"`) || !strings.Contains(string(data), `"schema_version":"0.3"`) {
 		t.Errorf("unexpected JSON: %s", data)
 	}
 	got := new(Document)
