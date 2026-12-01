@@ -97,7 +97,8 @@ func randomShown(r *rand.Rand, seed int) string {
 	var opens []open
 	hiding := 0
 	collapsed := r.IntN(2) == 0
-	mixed, cuts := r.IntN(3) == 0, r.IntN(3) == 0
+	mixed := r.IntN(3) == 0
+	r.IntN(3) // whether it cut blocks, when Cut was offered: drawn still, so that seeds give the cases they gave
 	var pieces []gofastcore.Block
 	both := func(f func(b *Builder)) {
 		f(&all)
@@ -156,16 +157,6 @@ func randomShown(r *rand.Rand, seed int) string {
 		case op == 12:
 			opens = append(opens, open{all.Open(gofastcore.Span{Href: "l"}), false})
 			fmt.Fprintf(&log, "link%d ", len(opens))
-		case op == 13 && cuts:
-			// A cut where Cut is used: at white space, where CutPoint
-			// finds it. The text shown is not cut: the words are
-			// compared.
-			at := all.CutPoint(1 + r.IntN(len(all.Text())+1))
-			if at < len(all.Text()) && white(all.Text()[at]) {
-				text, spans, display, _ := all.Cut(at)
-				pieces = append(pieces, gofastcore.Block{Text: text, Spans: spans, Display: display})
-				fmt.Fprintf(&log, "cut(%d) ", at)
-			}
 		default:
 			if len(opens) == 0 {
 				continue

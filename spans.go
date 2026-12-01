@@ -50,8 +50,8 @@ func AppendSpansShifted(dst, spans []Span, n int) []Span {
 
 // AppendSpansIn appends to dst the parts of spans that lie in [from, to)
 // of a text, moved to offsets in piece, which is that part of the text
-// (text[from:to]) once it stands alone: the text left after a trim, after
-// a marker was cut from its start, or one piece of a block cut in two. A
+// (text[from:to]) once it stands alone: the text left after a trim, or
+// after a marker was cut from its start. A
 // start that falls inside a character of piece moves forward to the next
 // character, an end back to the start of its character, and a span left
 // empty is dropped. dst may be spans[:0], to work in place.

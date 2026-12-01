@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"unicode"
@@ -13,96 +12,6 @@ import (
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
 )
-
-func TestCut(t *testing.T) {
-	var b Builder
-	b.AppendString("one ", Collapse)
-	h := b.Open(bold)
-	b.AppendString("two three", Collapse)
-	at := b.CutPoint(9)
-	if at != 7 {
-		t.Fatalf("CutPoint(9) = %d, want 7", at)
-	}
-	text, spans, _, took := b.Cut(at)
-	if want := []gofastcore.Span{span(4, 7, bold)}; text != "one two" || !reflect.DeepEqual(spans, want) || took != 8 {
-		t.Fatalf("Cut = %q %+v %d, want %q %+v 8", text, spans, took, "one two", want)
-	}
-	if string(b.Text()) != "three" {
-		t.Fatalf("Text = %q after the cut", b.Text())
-	}
-	b.AppendString(" four", Collapse)
-	b.Close(h)
-	b.AppendString(" five", Collapse)
-	text, spans, _ = b.Finish()
-	if want := []gofastcore.Span{span(0, 10, bold)}; text != "three four five" || !reflect.DeepEqual(spans, want) {
-		t.Fatalf("Finish = %q %+v, want %q %+v", text, spans, "three four five", want)
-	}
-}
-
-// A span closed before the cut that crosses it is in both blocks; one
-// that ends before it is in the first only.
-func TestCutClosedSpans(t *testing.T) {
-	var b Builder
-	h := b.Open(bold)
-	b.AppendString("ab", Keep)
-	b.Close(h)
-	b.AppendString(" ", Keep)
-	h = b.Open(gofastcore.Span{Href: "x"})
-	b.AppendString("cd  ef", Keep)
-	b.Close(h)
-	text, spans, _, took := b.Cut(5)
-	if want := []gofastcore.Span{span(0, 2, bold), span(3, 5, gofastcore.Span{Href: "x"})}; text != "ab cd" || !reflect.DeepEqual(spans, want) || took != 7 {
-		t.Fatalf("Cut = %q %+v %d, want %q %+v 7", text, spans, took, "ab cd", want)
-	}
-	text, spans, _ = b.Finish()
-	if want := []gofastcore.Span{span(0, 2, gofastcore.Span{Href: "x"})}; text != "ef" || !reflect.DeepEqual(spans, want) {
-		t.Fatalf("Finish = %q %+v, want %q %+v", text, spans, "ef", want)
-	}
-}
-
-// Cutting where a word starts, as go-fast-xml cuts a text while reading:
-// the word is kept whole for the next block.
-func TestCutWord(t *testing.T) {
-	var b Builder
-	b.AppendString("alpha beta", Collapse)
-	pos := len(b.Text()) - len("beta")
-	b.AppendString("gamma", Collapse) // a token that continues the word
-	text, _, _, took := b.Cut(pos - 1)
-	if text != "alpha" || took != pos || string(b.Text()) != "betagamma" {
-		t.Fatalf("Cut = %q %d, text %q; want %q %d %q", text, took, b.Text(), "alpha", pos, "betagamma")
-	}
-}
-
-func TestCutPoint(t *testing.T) {
-	e := string(rune(0xE9))
-	for _, c := range []struct {
-		text  string
-		limit int
-		want  int
-	}{
-		{"short", 10, 5},
-		{"a b c d e f", 6, 5},               // the last white space at or before 6
-		{"a bcdefghij", 6, 6},               // white space only in the first half: the word is cut
-		{"abc" + e + e + "d", 4, 3},         // not inside a character
-		{string(rune(0x1F600)) + "x", 1, 4}, // at least one character
-	} {
-		var b Builder
-		b.AppendString(c.text, Keep)
-		if got := b.CutPoint(c.limit); got != c.want {
-			t.Errorf("CutPoint(%d) of %q = %d, want %d", c.limit, c.text, got, c.want)
-		}
-	}
-}
-
-// With KeepIndent and KeepTrailing, the white space at the cut stays.
-func TestCutKeep(t *testing.T) {
-	b := Builder{KeepIndent: true, KeepTrailing: true}
-	b.AppendString("  a  b  ", Keep)
-	text, _, _, took := b.Cut(4)
-	if text != "  a " || took != 4 || string(b.Text()) != " b" {
-		t.Fatalf("Cut = %q %d, text %q", text, took, b.Text())
-	}
-}
 
 func TestAppendClean(t *testing.T) {
 	for _, s := range []string{"", " ", "a", " a ", "\ta b\n", "\n\n", "x\t", "caf" + string(rune(0xE9)) + " \t "} {
@@ -119,12 +28,11 @@ func TestAppendClean(t *testing.T) {
 
 // Random operations on two builders that should give the same: one
 // appends clean text with Append in Keep mode, the other with
-// AppendClean; or one is cut at random places and the other not, and
-// then each letter has the same spans, style and display reasons.
+// AppendClean.
 func TestRandomPairs(t *testing.T) {
 	r := rand.New(rand.NewPCG(9, 10))
 	for i := range 20000 {
-		if err := randomPair(r, i, i%2 == 0); err != "" {
+		if err := randomPair(r, i); err != "" {
 			t.Fatal(err)
 		}
 	}
@@ -132,10 +40,10 @@ func TestRandomPairs(t *testing.T) {
 
 // FuzzPairs runs randomPair from the input.
 func FuzzPairs(f *testing.F) {
-	f.Add(uint64(1), uint64(2), false)
-	f.Add(uint64(3), uint64(4), true)
-	f.Fuzz(func(t *testing.T, a, c uint64, cuts bool) {
-		if err := randomPair(rand.New(rand.NewPCG(a, c)), 0, cuts); err != "" {
+	f.Add(uint64(1), uint64(2))
+	f.Add(uint64(3), uint64(4))
+	f.Fuzz(func(t *testing.T, a, c uint64) {
+		if err := randomPair(rand.New(rand.NewPCG(a, c)), 0); err != "" {
 			t.Fatal(err)
 		}
 	})
@@ -152,7 +60,7 @@ type piece struct {
 	display gofastcore.Display
 }
 
-func randomPair(r *rand.Rand, seed int, cuts bool) string {
+func randomPair(r *rand.Rand, seed int) string {
 	var a, b Builder
 	a.KeepIndent, a.KeepTrailing = r.IntN(4) == 0, r.IntN(4) == 0
 	if r.IntN(2) == 0 {
@@ -160,7 +68,7 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 	}
 	b.KeepIndent, b.KeepTrailing, b.Flags = a.KeepIndent, a.KeepTrailing, a.Flags
 	var log strings.Builder
-	fmt.Fprintf(&log, "indent=%v trailing=%v flags=%d cuts=%v: ", a.KeepIndent, a.KeepTrailing, a.Flags, cuts)
+	fmt.Fprintf(&log, "indent=%v trailing=%v flags=%d: ", a.KeepIndent, a.KeepTrailing, a.Flags)
 	type open struct{ ha, hb Span }
 	var opens []open
 	var pa, pb [][]piece // the blocks of each, grouped by Finish
@@ -179,11 +87,7 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 			}
 			pa0, pb0 := a.Pos(), b.Pos()
 			a.AppendString(s, Keep)
-			if cuts {
-				b.AppendString(s, Keep)
-			} else {
-				b.AppendClean([]byte(s))
-			}
+			b.AppendClean([]byte(s))
 			fmt.Fprintf(&log, "clean(%q) ", s)
 			if err := checkPos(&a, pa0, s); err != "" {
 				return fail("%s", err)
@@ -257,37 +161,8 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 			pa, pb = append(pa, append(ga, p)), append(pb, append(gb, q))
 			ga, gb = nil, nil
 			log.WriteString("finish ")
-		default:
-			if !cuts || len(b.Text()) == 0 {
-				continue
-			}
-			var at int
-			switch r.IntN(3) {
-			case 0:
-				at = b.CutPoint(1 + r.IntN(len(b.Text())+2))
-			case 1:
-				at = r.IntN(len(b.Text()) + 1)
-				for at > 0 && at < len(b.Text()) && !utf8.RuneStart(b.Text()[at]) {
-					at--
-				}
-			default:
-				i := strings.LastIndexAny(string(b.Text()), " \t\n")
-				if i < 0 {
-					continue
-				}
-				at = i
-			}
-			old := string(b.Text())
-			var q piece
-			var took int
-			q.text, q.spans, q.display, took = b.Cut(at)
-			if string(b.Text()) != old[took:] {
-				return fail("Cut(%d) took %d of %q, leaving %q", at, took, old, b.Text())
-			}
-			gb = append(gb, q)
-			fmt.Fprintf(&log, "cut(%d) ", at)
 		}
-		if !cuts && (string(a.Text()) != string(b.Text()) || a.Len() != b.Len()) {
+		if string(a.Text()) != string(b.Text()) || a.Len() != b.Len() {
 			return fail("text %q (%d), AppendClean's %q (%d)", a.Text(), a.Len(), b.Text(), b.Len())
 		}
 	}
@@ -304,25 +179,14 @@ func randomPair(r *rand.Rand, seed int, cuts bool) string {
 				return fail("%s", err)
 			}
 		}
-		if !cuts {
-			if !reflect.DeepEqual(pa[i], pb[i]) {
-				return fail("block %d: %+v, AppendClean's %+v", i, pa[i], pb[i])
-			}
-			continue
-		}
-		for _, q := range pb[i] {
-			if err := checkPiece(q, a.KeepIndent, a.KeepTrailing, a.Flags); err != "" {
-				return fail("%s", err)
-			}
-		}
-		if la, lb := marks(pa[i]), marks(pb[i]); !reflect.DeepEqual(la, lb) {
-			return fail("block %d: letters %v, cut %v\n%+v\n%+v", i, la, lb, pa[i], pb[i])
+		if !reflect.DeepEqual(pa[i], pb[i]) {
+			return fail("block %d: %+v, AppendClean's %+v", i, pa[i], pb[i])
 		}
 	}
 	return ""
 }
 
-// checkPiece checks a block that Cut or Finish gave: valid, trimmed but as the
+// checkPiece checks a block that Finish gave: valid, trimmed but as the
 // builder keeps its ends, and no style or link with white space at an end.
 func checkPiece(q piece, indent, trailing bool, flags clean.Flags) string {
 	if q.text == "" {
@@ -353,40 +217,6 @@ func checkPiece(q piece, indent, trailing bool, flags clean.Flags) string {
 		}
 	}
 	return ""
-}
-
-// marks lists each letter of blocks, white space left out, with what
-// covers it: the links of its spans, its style, and its display reasons,
-// the block's whole ones included.
-func marks(blocks []piece) []string {
-	var out []string
-	for _, q := range blocks {
-		var on gofastcore.Display
-		for _, s := range q.spans {
-			on |= s.Display
-		}
-		whole := q.display &^ on
-		for i, c := range q.text {
-			if unicode.IsSpace(c) {
-				continue
-			}
-			var hrefs []string
-			var style gofastcore.Style
-			display := whole
-			for _, s := range q.spans {
-				if s.Start <= i && i < s.End {
-					if s.Href != "" {
-						hrefs = append(hrefs, s.Href)
-					}
-					style |= s.Style
-					display |= s.Display
-				}
-			}
-			sort.Strings(hrefs)
-			out = append(out, fmt.Sprintf("%c%v/%d/%d", c, hrefs, style, display))
-		}
-	}
-	return out
 }
 
 // checkPos checks that the first letter of s, just appended, starts at

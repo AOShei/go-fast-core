@@ -87,6 +87,12 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   **`StoredStructuredData` (`structured_data`)**: data a page carries for
   programs and does not show, a JSON-LD script or microdata items, which
   go-fast-html stored as `macro`. README and constants.
+- **`blocktext.Cut` and `CutPoint` are removed** (CORE-2), with the
+  `Builder.cut` field, the path of `align` only they used, their tests
+  and the wording of the README and comments: go-fast is not a text splitter,
+  no block is cut by size, and no library calls them since go-fast-xml
+  stopped (f6ee302). `FuzzPairs` now compares `Append` and `AppendClean`
+  only (its arguments are the two seeds).
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only
