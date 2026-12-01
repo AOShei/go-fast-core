@@ -146,6 +146,13 @@ The module version is the Go module's tag. The schema version is the `schema_ver
     kept for surrogates and an odd last byte (P-1). A 4 MB XPS page in
     UTF-16LE: `NewReader` 427 to 58 million instructions (-86.5%);
     scanning it with xmlscan, 481 to 112 million (-76.8%).
+  - `xmlscan`: `Attr`, `AttrURI` and `AttrAny` compare a name's length
+    and first byte, from the offsets the tag's parse kept, before the
+    rest, so that most attributes are passed over without a call to
+    compare the names (P-2). A 4 MB Excel sheet read with `Attr` for each
+    cell's `r`, `s` and `t`: 311 to 299 million instructions (-4.0%). A
+    reader that takes a tag's attributes in one pass over `AttrAt`, as
+    the libraries can, does 6.3% fewer than three `Attr` calls.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

@@ -2230,6 +2230,15 @@ func (s *Scanner) Is(space Space, local string) bool {
 	return s.space == space && string(s.local) == local
 }
 
+// localIs reports whether the local name of a is local: the length and
+// the first byte before the rest, so that most attributes, which differ
+// in one of them, are passed over without a call to compare the names.
+func (s *Scanner) localIs(a *attr, local string) bool {
+	l := a.name + a.colon + 1
+	n := int(a.nameEnd - l)
+	return n == len(local) && (n == 0 || s.tag[l] == local[0] && (n == 1 || string(s.tag[l+1:a.nameEnd]) == local[1:]))
+}
+
 func (s *Scanner) attrName(a *attr) []byte  { return s.tag[a.name:a.nameEnd] }
 func (s *Scanner) attrLocal(a *attr) []byte { return s.tag[a.name+a.colon+1 : a.nameEnd] }
 func (s *Scanner) attrPrefix(a *attr) []byte {
@@ -2246,7 +2255,7 @@ func (s *Scanner) attrPrefix(a *attr) []byte {
 func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
-		if string(s.attrLocal(a)) != local {
+		if !s.localIs(a, local) {
 			continue
 		}
 		if s.spaceOf(s.resolveBind(s.attrPrefix(a), false)) != space {
@@ -2262,7 +2271,7 @@ func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
 func (s *Scanner) AttrURI(uri, local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
-		if string(s.attrLocal(a)) != local {
+		if !s.localIs(a, local) {
 			continue
 		}
 		if string(s.attrURI(a)) == uri {
@@ -2278,7 +2287,7 @@ func (s *Scanner) AttrURI(uri, local string) ([]byte, bool) {
 func (s *Scanner) AttrAny(local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
-		if string(s.attrLocal(a)) == local {
+		if s.localIs(a, local) {
 			return s.attrValue(i), true
 		}
 	}
