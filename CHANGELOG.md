@@ -2,7 +2,7 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.1.34 (schema 0.2)
 
 - **`UnreadContentMessage(items []Unread)`**, with `Unread{N int; One,
   Many string}`: the message of `input.unread_content`, worded the same
