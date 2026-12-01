@@ -44,7 +44,7 @@ A block has a `Kind`, usually `Text`, and kind-specific fields:
 
 | Kind | Text | Level | Other fields |
 |---|---|---|---|
-| `heading` | heading text | 1–6 | `Marker` for a numbered heading; `Attrs["level"]` if the source level is deeper than 6 |
+| `heading` | heading text | 1–6 | `Marker` for a numbered heading; `Attrs["level"]` if the source level is deeper than 6; `Attrs["style"]` `title` or `subtitle` for a heading the paragraph style Title or Subtitle made |
 | `paragraph` | paragraph text | | |
 | `list_item` | item text without the marker | nesting depth, from 1 | `Ordered`, `Marker` |
 | `table` | empty | | `Table` (rows of cell strings, header row count, which may be every row where the file declares a table's only rows headers, merges, details of cells); `Attrs`: `name`, `role` (`chart`, `pivot`), for a chart `chart`, `x_axis`, `y_axis` |
@@ -475,6 +475,8 @@ Code that more than one library needs lives here once, so that a fix is made onc
 | `entity` | HTML character references: the WHATWG standard's named references, the numeric ones with its replacement rules, and `Classic`, the names HTML 4 had | go-fast-html, go-fast-xml |
 
 **Spans.** A span is a byte range of `Block.Text`, so every change to the text moves its spans. The functions that do it, each written out in two or more libraries before, are in the root package: `AppendSpan` and `ExtendLastSpan` (extend the last span when the next piece has the same properties), `AppendSpansShifted` (text joined, or put before the spans), `AppendSpansIn` (the spans of a piece of the text: after a trim, a cut from the front, a block cut in two; on character boundaries) and `b.MarkerInText()` (a marker made part of the text). `hidden.Settle` places the display reasons of a paragraph's spans.
+
+**Paragraph styles that declare a kind.** A paragraph's style name says what it is in the four word-processing libraries alike, read by `KindOfStyle` from one table: Title is a heading of level 1 with `Attrs["style"]` `title`, Subtitle one of level 2 with `subtitle`; Heading 1 to Heading 10 are headings; Quote, Intense Quote, Quotations and Block Text are `quote`; Preformatted Text, HTML Preformatted, Plain Text, Source Code, Code and Macro Text are `code`; Horizontal Line is a thematic break. Word writes its built-in names in English in .docx, .doc and .rtf whatever the language of its interface, and LibreOffice writes the same names (with its escapes, `Preformatted_20_Text`), so no localized names are needed; the case does not matter. A style's outline level, where the format gives one, says more than its name.
 
 **Decoding where the copies disagreed.** The answer here is the WHATWG Encoding Standard's: a byte a single-byte Windows code page leaves undefined in 0x80 to 0x9F is the C1 control of the same value (0x81 in windows-1252 is U+0081), not U+FFFD; the label ISO-8859-1 means windows-1252; GBK byte 0x80 is the euro sign; Mac Roman is Apple's table (0xDB the euro sign); a lead byte followed by an ASCII byte that makes no character with it is U+FFFD and the ASCII byte is read again; the user-defined areas of code pages 932 and 936 are Private Use Area characters, and Shift_JIS byte 0x80 is U+0080.
 

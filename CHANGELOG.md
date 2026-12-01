@@ -61,6 +61,19 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   go-fast-odf and go-fast-rtf handed the compound file on, which no
   extractor reads: 73 objects in 5,682 bench documents came out
   `child.unsupported` (CORE-6). The libraries use it in their own PRs.
+- **`KindOfStyle(name)`** (T4): one table of the paragraph style names
+  that declare a kind, for go-fast-ooxml, go-fast-msbin, go-fast-odf and
+  go-fast-rtf: Title (heading 1, `Attrs["style"]` `title`), Subtitle
+  (heading 2, `subtitle`), Heading 1 to 10, Quote, Intense Quote,
+  Quotations and Block Text (`quote`), Preformatted Text, HTML
+  Preformatted, Plain Text, Source Code, Code and Macro Text (`code`),
+  Horizontal Line (thematic break); LibreOffice's escaped names
+  (`Preformatted_20_Text`) read the same. `AttrStyle`, `StyleTitle` and
+  `StyleSubtitle` name the attribute go-fast-ooxml and go-fast-msbin
+  already wrote. The table is theirs (`classify`), with LibreOffice's
+  Heading 10 and Horizontal Line added; go-fast-odf and go-fast-rtf
+  mapped none (rtf: Title in 408 of 1,246 Common Crawl files). README
+  says so. The libraries switch in their own PRs.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only
