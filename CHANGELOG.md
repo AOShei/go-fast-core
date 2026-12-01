@@ -2,6 +2,43 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **Package `numbering`:** the labels of Word's numbered lists, once for
+  the three libraries that had a copy of the engine (go-fast-ooxml's
+  internal/wml/numbering.go, go-fast-msbin's and go-fast-rtf's copies of
+  it). `Lists` holds a document's `Definitions` (nine `Level`s each:
+  `Start`, `Format` by Word's numFmt names, `Text` such as "%1.%2.",
+  `Restart`, `Legal`, `Style`, `Font`) and `Instances` (a definition and
+  `Override`s of start or level); `Counter.Next(lists, numID, ilvl)`
+  gives a paragraph's label and whether the list is ordered;
+  `FormatNumber(v, format)` writes a number; `LevelOfStyle` and
+  `LinkStyles` are go-fast-ooxml's. Every fix of the copies is kept: an
+  override's level is kept only where the override gives one (rtf), a
+  definition may defer to a numbering style (ooxml). Their tests are
+  here as unit tests (ooxml's list labels and numbered headings, rtf's
+  list numbers), with tests of every format; fuzzed (`FuzzNumbering`).
+  The libraries switch in their own PRs.
+- **`oleobject.Inspect` takes the stream that holds the object:** it
+  took an empty CONTENTS stream beside a Workbook for the object, so
+  Excel sheets embedded so were not unwrapped (go-fast-odf found 17 in
+  its bench set). A stream that holds the file is taken only where it
+  holds something; and where the storage's class names a Word, Excel or
+  PowerPoint document whose streams are there, that document is the
+  object, whatever stream is beside it.
+- **`cfb`: names compared without a copy each.** The index of a compound
+  file's entries lowered every name with a capital in it into a string
+  of its own, and every lookup lowered the name looked up (go-fast-email
+  found it on .msg files). The names are now lowered into one string for
+  the file, and a name looked up is lowered on the stack, the same
+  lowering as `strings.ToLower` (`FuzzAppendLower` compares them). On a
+  message of 30 storages and 150 property streams, opened and every
+  stream found: 1.05 to 0.95 million instructions (-10%), 816 to 504
+  allocations, 79 to 77 KB.
+- **README, "How each format maps":** the email row says every block of
+  a message has `Loc.Anchor` = its Message-ID (a calendar's, the UID),
+  as go-fast-email gives it since its #41.
+
 ## v0.2.0 (schema 0.3)
 
 - **Schema 0.3** (Andrew, 2026-12-01). Core's rule: the schema version

@@ -131,25 +131,92 @@ func Inspect(f *cfb.File, label string, path ...string) Object {
 		}
 		return 0
 	}
+	// A stream that holds the file, where it holds something: an empty
+	// one beside a document (Excel writes an empty CONTENTS beside its
+	// Workbook) is not the object.
+	held := func(name string) bool { return stream(name) && size(name) > 0 }
+	doc := documentKind(f, in)
+	class := classKind(f.CLSID(path...))
 	switch {
 	case stream(equationStream):
 		o.Kind = Equation
-	case stream(nativeStream):
+	case class != Storage && class == doc:
+		// The storage's class names the document its streams hold: that
+		// document, whatever stream is beside it.
+		o.Kind = doc
+	case held(nativeStream):
 		o.Kind, o.Size = Native, size(nativeStream)
-	case stream(packageStream):
+	case held(packageStream):
 		o.Kind, o.Size = Package, size(packageStream)
-	case stream(contentStream):
+	case held(contentStream):
 		o.Kind, o.Size = Contents, size(contentStream)
-	case f.Has(in("WordDocument")...):
-		o.Kind, o.Name, o.MIME = Word, label+".doc", "application/msword"
-	case f.Has(in("Workbook")...), f.Has(in("Book")...):
-		o.Kind, o.Name, o.MIME = Excel, label+".xls", "application/vnd.ms-excel"
-	case f.Has(in("PowerPoint Document")...):
-		o.Kind, o.Name, o.MIME = PowerPoint, label+".ppt", "application/vnd.ms-powerpoint"
+	case doc != Storage:
+		o.Kind = doc
+	case stream(nativeStream):
+		o.Kind = Native
+	case stream(packageStream):
+		o.Kind = Package
+	case stream(contentStream):
+		o.Kind = Contents
 	default:
-		o.Kind, o.MIME = Storage, "application/x-ole-storage"
+		o.Kind = Storage
+	}
+	switch o.Kind {
+	case Word:
+		o.Name, o.MIME = label+".doc", "application/msword"
+	case Excel:
+		o.Name, o.MIME = label+".xls", "application/vnd.ms-excel"
+	case PowerPoint:
+		o.Name, o.MIME = label+".ppt", "application/vnd.ms-powerpoint"
+	case Storage:
+		o.MIME = "application/x-ole-storage"
 	}
 	return o
+}
+
+// documentKind says which Office 97-2003 document a storage's streams
+// hold, or Storage for none.
+func documentKind(f *cfb.File, in func(string) []string) Kind {
+	switch {
+	case f.Has(in("WordDocument")...):
+		return Word
+	case f.Has(in("Workbook")...), f.Has(in("Book")...):
+		return Excel
+	case f.Has(in("PowerPoint Document")...):
+		return PowerPoint
+	}
+	return Storage
+}
+
+// classKind says which Office document a storage's class identifier
+// names, or Storage for another class: Word 6 and 97-2003 documents,
+// Excel 5 and 97-2003 sheets and charts, PowerPoint 97-2003
+// presentations and slides.
+func classKind(id [16]byte) Kind {
+	le := binary.LittleEndian
+	data1 := le.Uint32(id[0:])
+	// {000208xx-0000-0000-C000-000000000046}: Office's classes.
+	if le.Uint16(id[4:]) == 0 && le.Uint16(id[6:]) == 0 && id == officeClass(data1) {
+		switch data1 {
+		case 0x00020900, 0x00020906:
+			return Word
+		case 0x00020810, 0x00020811, 0x00020820, 0x00020821:
+			return Excel
+		}
+	}
+	// {64818D10-4F9B-11CF-86EA-00AA00B929E8} and 64818D11: PowerPoint.
+	if (data1 == 0x64818D10 || data1 == 0x64818D11) && le.Uint16(id[4:]) == 0x4F9B && le.Uint16(id[6:]) == 0x11CF &&
+		[8]byte(id[8:]) == [8]byte{0x86, 0xEA, 0x00, 0xAA, 0x00, 0xB9, 0x29, 0xE8} {
+		return PowerPoint
+	}
+	return Storage
+}
+
+// officeClass is {data1-0000-0000-C000-000000000046} as it is stored.
+func officeClass(data1 uint32) (id [16]byte) {
+	binary.LittleEndian.PutUint32(id[0:], data1)
+	id[8], id[15] = 0xC0, 0x46
+	return id
 }
 
 // Read returns the file the object holds and its name. limit bounds the
