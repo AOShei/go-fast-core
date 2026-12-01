@@ -74,6 +74,19 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   Heading 10 and Horizontal Line added; go-fast-odf and go-fast-rtf
   mapped none (rtf: Title in 408 of 1,246 Common Crawl files). README
   says so. The libraries switch in their own PRs.
+- **Stored kinds** (T10): `custom_property`, with its name in
+  `Attrs["name"]`, is how every library gives a property the author or
+  a program defined (Office custom properties, OpenDocument user-defined
+  metadata, RTF `\userprops`, a PDF's own document information keys):
+  go-fast-pdf gave them as `document_variable` and go-fast-ooxml in
+  `Metadata.Extra`. **`StoredGenerator` is removed**: the program that
+  wrote the file is metadata (`Metadata.Application`) only, and
+  `Validate` rejects `generator` as a stored kind; only go-fast-rtf wrote
+  it (its `\generator`, also given as metadata), and it re-exports the
+  constant, which go-fast-email's command test uses. New
+  **`StoredStructuredData` (`structured_data`)**: data a page carries for
+  programs and does not show, a JSON-LD script or microdata items, which
+  go-fast-html stored as `macro`. README and constants.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

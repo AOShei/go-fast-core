@@ -45,7 +45,7 @@ func TestRenderFlagsValues(t *testing.T) {
 		{[]string{"-stored=false"}, false, nil, 0},
 		{[]string{"-stored="}, false, nil, 0},
 		{[]string{"-stored=macro,field_code"}, false, []string{"macro", "field_code"}, 0},
-		{[]string{"-stored=stylesheet+generator"}, false, []string{"stylesheet", "generator"}, 0},
+		{[]string{"-stored=stylesheet+structured_data"}, false, []string{"stylesheet", "structured_data"}, 0},
 		{[]string{"-exclude-display"}, false, nil, DisplayAny},
 		{[]string{"-exclude-display=all"}, false, nil, DisplayAny},
 		{[]string{"-exclude-display=hidden"}, false, nil, DisplayHidden},
@@ -102,7 +102,10 @@ func TestValidateClosedValues(t *testing.T) {
 		{Block{Kind: KindParagraph, Text: "x", Attrs: map[string]string{AttrStored: "pdf.thing"}}, "unknown stored kind"},
 		{Block{Kind: KindParagraph, Text: "x", Attrs: map[string]string{AttrRole: "banner"}}, "unknown role"},
 		{Block{Kind: KindNote, Text: "x", Attrs: map[string]string{AttrNoteType: "sticky"}}, "unknown note type"},
-		{Block{Kind: KindParagraph, Text: "x", Attrs: map[string]string{AttrStored: StoredGenerator}}, ""},
+		{Block{Kind: KindParagraph, Text: "x", Attrs: map[string]string{AttrStored: StoredStructuredData}}, ""},
+		// The program that wrote the file is metadata (Application), never
+		// stored data.
+		{Block{Kind: KindParagraph, Text: "x", Attrs: map[string]string{AttrStored: "generator"}}, "unknown stored kind"},
 		{Block{Kind: KindParagraph, Text: "x", Attrs: map[string]string{AttrRole: RoleSignature}}, ""},
 		{Block{Kind: KindNote, Text: "x", Attrs: map[string]string{AttrNoteType: NoteMIMEEpilogue}}, ""},
 		// "type" means a note type only on a note.
