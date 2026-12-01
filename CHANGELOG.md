@@ -2,7 +2,7 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.1.32 (schema 0.2)
 
 - **Package `fieldcode`:** the type of a Word field from its instruction
   (`Type`), and whether the field refers outside the document or asks
