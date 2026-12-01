@@ -4,6 +4,11 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## Unreleased
 
+- **`Image.Href` is given whatever `Options.Spans` says** (Andrew,
+  2026-12-01): it belongs to the image, as its ID does, not to the spans
+  over text. go-fast-ooxml, go-fast-msbin and go-fast-rtf gave it so;
+  go-fast-html and go-fast-odf gave it only with spans, and change.
+  Documentation only.
 - **go-fast is not a text splitter or chunker** (Andrew, 2026-12-01): a
   series convention in the README. No library splits text, a block or a
   table by size or count; blocks follow the document's structure and are
