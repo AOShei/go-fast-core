@@ -2,7 +2,7 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.2.2 (schema 0.3)
 
 - **`oleobject.Inspect`: a storage whose only stream that could hold the
   file is empty is the object itself** (`Storage`, handed on whole as
