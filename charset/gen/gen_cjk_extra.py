@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the tables for GB18030, EUC-JP and ISO-2022-JP.
+"""Generate the tables for GB18030's four-byte ranges, EUC-JP and
+ISO-2022-JP. GB18030's two-byte table is made by gen_gb18030.py, from the
+Encoding Standard's index: Python's codec, from which it was made here
+before, differs from the standard at 20 pairs.
 
 Usage: python3 charset/gen/gen_cjk_extra.py charset
 
@@ -7,8 +10,6 @@ The tables come from Python's own codecs (the Python version is written
 into each file's header).
 Every line after the header is "KEY VALUE", both hexadecimal.
 
-gb18030-2.txt     two-byte GB18030: lead byte and trail byte as four hex
-                  digits, then the code point. From Python's gb18030 codec.
 gb18030-4.txt     the four-byte ranges of the BMP, as the WHATWG Encoding
                   Standard's index-gb18030-ranges: a pointer, then the code
                   point of the run that starts there. A pointer is
@@ -39,18 +40,6 @@ def write(name, what, rows):
 
 
 trails = list(range(0x40, 0x7F)) + list(range(0x80, 0xFF))
-
-# Two-byte GB18030.
-rows = []
-for lead in range(0x81, 0xFF):
-    for trail in trails:
-        try:
-            s = bytes([lead, trail]).decode("gb18030")
-        except UnicodeDecodeError:
-            continue
-        if len(s) == 1:
-            rows.append(("%02X%02X" % (lead, trail), ord(s)))
-write("gb18030-2.txt", "gb18030 codec (two-byte sequences)", rows)
 
 # Four-byte GB18030 ranges in the BMP.
 pairs = []
