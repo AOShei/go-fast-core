@@ -47,6 +47,20 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   (Limits.MaxTextBytes) was spent", "the limit on text of N bytes") and
   active content as many; go-fast-pdf said scripts were "not read" when
   they are stored (CORE-4, PDF-12). The libraries switch in their own PRs.
+- **Package `oleobject`** (T3): what an embedded OLE object holds,
+  moved from go-fast-msbin's internal/embed, the only library that
+  unwrapped objects. `Inspect` says what a storage (or a compound file at
+  its root, as an oleObject*.bin part is) holds and how to name it;
+  `Object.Read` gives the file: a packaged file with its own name
+  (`Unpackage`), a `Package` or `CONTENTS` stream, or a compound document
+  written out on its own (Word, Excel and PowerPoint documents named
+  with their extension and media type). An `Equation Native` stream is
+  an equation (`ErrEquation`), to count in `input.unread_content`, not a
+  child; `EquationClass` names equation classes of OLE1 objects, which
+  `OLE1` reads (RTF's `\objdata`). Fuzzed (`FuzzObject`). go-fast-ooxml,
+  go-fast-odf and go-fast-rtf handed the compound file on, which no
+  extractor reads: 73 objects in 5,682 bench documents came out
+  `child.unsupported` (CORE-6). The libraries use it in their own PRs.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only
