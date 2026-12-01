@@ -153,6 +153,11 @@ The module version is the Go module's tag. The schema version is the `schema_ver
     cell's `r`, `s` and `t`: 311 to 299 million instructions (-4.0%). A
     reader that takes a tag's attributes in one pass over `AttrAt`, as
     the libraries can, does 6.3% fewer than three `Attr` calls.
+  - `blocktext`: where a block ends, the white space the spans with
+    display reasons cover is found from their ranges joined and sorted,
+    walked once, instead of every span for every byte (P-3). A block
+    ending in 4,000 short hidden passages: 569 to 50 million
+    instructions (-91.2%); an ordinary block, unchanged (+0.0%).
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

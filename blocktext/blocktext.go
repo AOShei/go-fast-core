@@ -1084,14 +1084,26 @@ func join(spans []gofastcore.Span) []gofastcore.Span {
 // comes before, and is trimmed from neither.
 func (b *Builder) ends() {
 	n := len(b.buf)
-	covered := func(k int) bool {
-		for _, sp := range b.spans {
-			if sp.Display != 0 && k >= sp.Start && k < sp.End {
-				return true
-			}
+	// What the spans with display reasons cover, as ranges joined and in
+	// order (align is done with its scratch), so that each walk below
+	// looks at each range once: looking at every span for every byte
+	// passed over cost the spans times the bytes.
+	iv := b.ranges[:0]
+	for _, sp := range b.spans {
+		if sp.Display != 0 && sp.Start < sp.End {
+			iv = append(iv, [2]int{sp.Start, sp.End})
 		}
-		return false
 	}
+	slices.SortFunc(iv, func(x, y [2]int) int { return x[0] - y[0] })
+	joined := iv[:0]
+	for _, r := range iv {
+		if m := len(joined); m > 0 && r[0] <= joined[m-1][1] {
+			joined[m-1][1] = max(joined[m-1][1], r[1])
+			continue
+		}
+		joined = append(joined, r)
+	}
+	b.ranges = joined
 	var runs [][2]int
 	add := func(k, size int) {
 		if m := len(runs); m > 0 && (runs[m-1][0] == k+size || runs[m-1][1] == k) {
@@ -1101,10 +1113,14 @@ func (b *Builder) ends() {
 		runs = append(runs, [2]int{k, k + size})
 	}
 	if !b.KeepTrailing {
+		j := len(joined) - 1 // the last range that starts at or before k
 		for k := n; k > 0; {
 			r, size := utf8.DecodeLastRune(b.buf[:k])
 			k -= size
-			if covered(k) {
+			for j >= 0 && joined[j][0] > k {
+				j--
+			}
+			if j >= 0 && k < joined[j][1] {
 				continue
 			}
 			if !unicode.IsSpace(r) {
@@ -1114,9 +1130,13 @@ func (b *Builder) ends() {
 		}
 	}
 	if !b.KeepIndent {
+		j := 0 // the first range that ends after k
 		for k := 0; k < n; {
 			r, size := utf8.DecodeRune(b.buf[k:])
-			if !covered(k) {
+			for j < len(joined) && joined[j][1] <= k {
+				j++
+			}
+			if j == len(joined) || k < joined[j][0] {
 				if !unicode.IsSpace(r) {
 					break
 				}
