@@ -2,6 +2,63 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **`UnreadContentMessage(items []Unread)`**, with `Unread{N int; One,
+  Many string}`: the message of `input.unread_content`, worded the same
+  in every library, as `ExternalReferenceMessage` words
+  `input.external_reference`: each kind with how many there are, in the
+  singular or the plural as the number asks, the most numerous first and
+  kinds of one number in the order of their names ("2 text boxes drawn on
+  a chart, 1 equation"); entries of one kind are added together. The
+  libraries worded it each their own way: go-fast-msbin with singular and
+  plural forms, go-fast-ooxml with the singular whatever the number,
+  go-fast-odf one warning per kind ("2 embedded objects not read"),
+  go-fast-rtf "content this version does not read: equation (2)",
+  go-fast-xml its own sentences; both msbin and ooxml sorted "10 …" before
+  "2 …". The libraries switch to it in their own PRs.
+- **Package `order`:** the reading order of the shapes of a drawn page
+  (a slide, a notes page, a Visio page): from the top down, left to right
+  among shapes that start beside each other, what lies outside the page
+  after what is on it, and shapes whose place is not known last
+  (`Sort`, `Rank`, `Item`, and `Rect` for a shape's box). Moved from
+  go-fast-ooxml's internal/order with its behaviour and tests unchanged;
+  go-fast-msbin sorted its slides' shapes by top then left, so a
+  presentation could read in one order as .pptx and in another as .ppt.
+  The libraries switch to it in their own PRs.
+- **`charset`: the DOS code pages 437 and 850** (`IBM437`, `IBM850`),
+  by `CodePage(437)` and `CodePage(850)`, by a font's OEM character set
+  (`ForCharset(254)`, `ForCharset(255)`, RTF's `\fcharset254` and 255)
+  and by the labels `ibm437`, `cp437`, `437`, `csPC8CodePage437`,
+  `ibm850`, `cp850`, `850`, `csPC850Multilingual` (IANA's names and
+  aliases; the Encoding Standard has neither code page, so no label of
+  its is taken, and like the other labels it does not list, such as
+  `cp932`, they are honoured in an HTML `<meta>` too). go-fast-rtf could
+  not read a file that declares `\ansicpg437` or `\ansicpg850`. The
+  tables are generated (`gen/gen_oem.py`) from the Unicode Consortium's
+  mapping files CP437.TXT and CP850.TXT, checked in under
+  `testdata/mappings`; a test compares every byte of both with them.
+  Code page 1361 (Johab) stays not decoded.
+- **`charset`: GB18030's two-byte table is the Encoding Standard's
+  `index-gb18030`** (of 2024-09-18, which follows GB18030-2022), made by
+  `gen/gen_gb18030.py`; it was made from Python's gb18030 codec, which
+  differs from the index at 20 pairs. Text in GB18030 now decodes as the
+  standard's decoder does at 19 of them (the decoder already gave 0xA8BC
+  as U+1E3F, a special case now gone):
+  - 0xA3A0: U+3000 (ideographic space), was U+E5E5 (Private Use Area);
+  - 0xA6D9 to 0xA6DF, 0xA6EC, 0xA6ED, 0xA6F3: the vertical forms U+FE10,
+    U+FE12, U+FE11, U+FE13, U+FE14, U+FE15, U+FE16, U+FE17, U+FE18,
+    U+FE19, were U+E78D to U+E796;
+  - 0xFE59, 0xFE61, 0xFE66, 0xFE67, 0xFE6D, 0xFE7E, 0xFE90, 0xFEA0: the
+    ideographs U+9FB4 to U+9FBB, were U+E81E, U+E826, U+E82B, U+E82C,
+    U+E832, U+E843, U+E854, U+E864;
+  - 0xA8BC: U+1E3F in the table too (it was U+E7C7).
+  The four-byte ranges (`gb18030-4.txt`) agree with the standard's
+  `index-gb18030-ranges` entry for entry (its last, pointer 189000, is in
+  the code), so the four-byte forms of these characters still decode to
+  them. GBK's table (code page 936) agrees with the index at every pair
+  it has.
+
 ## v0.1.33 (schema 0.2)
 
 - **`Image.Href`**: where an image links to when the image itself is a

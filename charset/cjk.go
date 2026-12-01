@@ -1,7 +1,9 @@
 // GB18030 and EUC-JP, decoded a character at a time as the WHATWG
-// Encoding Standard's decoders do. The tables gb18030-2.txt,
-// gb18030-4.txt, jis0208.txt and jis0212.txt and gen/gen_cjk_extra.py are
-// go-fast-email's (internal/charset/tables at v0.2.0; see NOTICE); the
+// Encoding Standard's decoders do. The two-byte table of GB18030,
+// gb18030-2.txt, is the standard's index-gb18030, made by
+// gen/gen_gb18030.py. The tables gb18030-4.txt, jis0208.txt and
+// jis0212.txt and gen/gen_cjk_extra.py are go-fast-email's
+// (internal/charset/tables at v0.2.0; see NOTICE); the
 // decoding follows go-fast-email's cjk.go, a character at a time so that
 // the map back to the source works as for the other encodings.
 // ISO-2022-JP, which keeps a state from one escape sequence to the next,
@@ -100,9 +102,6 @@ func gb18030At(src []byte, s int) (rune, int, bool) {
 	}
 	c2 := src[s+1]
 	if !isDigit(c2) {
-		if c == 0xA8 && c2 == 0xBC {
-			return 0x1E3F, 2, false
-		}
 		if c2 != 0x7F && c2 != 0xFF {
 			if r := tableGB18030.get().pair(c, c2); r != 0 {
 				return r, 2, false

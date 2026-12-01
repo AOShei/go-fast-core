@@ -110,6 +110,8 @@ func FuzzCharset(f *testing.F) {
 	f.Add([]byte(`<meta charset="utf-8"><p>x`))
 	f.Add([]byte("\xFF\xFEa\x00"))
 	f.Add([]byte("<p>caf\xE9"))
+	f.Add([]byte(`<meta charset="cp850"><p>\x90l\x8ave`))
+	f.Add([]byte(`<meta charset="ibm437"><p>\xc9\xcd\xbb`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r := SniffHTML(b, "")
 		out, m, _, _ := Decode(b, r, 1<<20)

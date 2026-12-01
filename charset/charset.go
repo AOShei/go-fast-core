@@ -10,9 +10,10 @@
 // Microsoft's code pages 932, 936, 949 and 950 (tables.go, dbcs.go), Big5
 // with the HKSCS pairs code page 950 leaves undefined (big5-hkscs.txt);
 // the Encoding Standard's other single-byte encodings, IBM866, ISO-8859-2
-// to 16, KOI8-R, KOI8-U and x-mac-cyrillic (singlebyte.go); and GB18030,
-// EUC-JP and ISO-2022-JP (cjk.go, iso2022.go). Where a code page leaves a
-// byte or a pair undefined, the decoding is the Encoding Standard's.
+// to 16, KOI8-R, KOI8-U and x-mac-cyrillic (singlebyte.go); the DOS code
+// pages 437 and 850 (oem.go); and GB18030, EUC-JP and ISO-2022-JP
+// (cjk.go, iso2022.go). Where a code page leaves a byte or a pair
+// undefined, the decoding is the Encoding Standard's.
 //
 // An encoding is found by its label (Lookup), by its Windows code page
 // number (CodePage) or by a font's character set (ForCharset). Text is
@@ -72,6 +73,8 @@ const (
 	EUCJP
 	GB18030
 	ISO2022JP
+	IBM437 // code page 437, OEM United States (DOS)
+	IBM850 // code page 850, OEM Multilingual Latin 1 (DOS)
 )
 
 var names = [...]string{
@@ -85,6 +88,7 @@ var names = [...]string{
 	ISO8859_10: "iso-8859-10", ISO8859_13: "iso-8859-13", ISO8859_14: "iso-8859-14", ISO8859_15: "iso-8859-15",
 	ISO8859_16: "iso-8859-16", KOI8R: "koi8-r", KOI8U: "koi8-u", MacCyrillic: "x-mac-cyrillic",
 	EUCJP: "euc-jp", GB18030: "gb18030", ISO2022JP: "iso-2022-jp",
+	IBM437: "ibm437", IBM850: "ibm850",
 }
 
 func (e Encoding) String() string {
@@ -149,6 +153,10 @@ func (e Encoding) single() *[128]uint16 {
 		return &koi8u
 	case MacCyrillic:
 		return &macCyrillic
+	case IBM437:
+		return &cp437
+	case IBM850:
+		return &cp850
 	}
 	return nil
 }
@@ -386,7 +394,9 @@ func Lookup(label string) (Encoding, bool) {
 
 // extraLabels are names in use that the Encoding Standard does not list:
 // those of Windows code pages that mail programs and XML declarations
-// write, and ISO-2022-JP's, whose decoder the standard defines.
+// write, ISO-2022-JP's, whose decoder the standard defines, and the IANA
+// names and aliases of the DOS code pages 437 and 850, which the standard
+// does not have.
 var extraLabels = map[string]Encoding{
 	"cp874": Windows874, "x-cp874": Windows874,
 	"cp932": ShiftJIS, "cp936": GBK, "windows-936": GBK,
@@ -394,6 +404,8 @@ var extraLabels = map[string]Encoding{
 	"cp10000": Macintosh,
 	"latin9":  ISO8859_15, "latin-9": ISO8859_15,
 	"iso-2022-jp": ISO2022JP, "csiso2022jp": ISO2022JP,
+	"ibm437": IBM437, "cp437": IBM437, "437": IBM437, "cspc8codepage437": IBM437,
+	"ibm850": IBM850, "cp850": IBM850, "850": IBM850, "cspc850multilingual": IBM850,
 }
 
 // The labels of singlebyte.go and the extra ones are looked up with the

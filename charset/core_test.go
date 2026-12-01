@@ -77,8 +77,8 @@ func TestCodePage(t *testing.T) {
 			t.Errorf("%v.CodePage() = %d, want %d", c.enc, cp, c.cp)
 		}
 	}
-	if _, ok := CodePage(437); ok {
-		t.Error("437 decoded")
+	if _, ok := CodePage(1361); ok {
+		t.Error("1361 (Johab) decoded")
 	}
 	if ForCharset(128) != 932 || ForCharset(2) != Symbol || ForCharset(1) != 0 {
 		t.Error("ForCharset")
@@ -216,6 +216,8 @@ func FuzzPiecesAgree(f *testing.F) {
 	for _, s := range []string{"\x1b$B$\"\x1b(J\\\x1b(I1\x1b", "\x95\x32\x82\x36\x81", "\x88\x62\x88\x64", "\xe2\x82"} {
 		f.Add([]byte(s), uint8(ISO2022JP))
 	}
+	f.Add([]byte("\x90l\x8ave \x85 l'\x82cole\xd5\x9b"), uint8(IBM850))
+	f.Add([]byte("\xb0\xc9\xcd\xbb\x9b\xff"), uint8(IBM437))
 	f.Fuzz(func(t *testing.T, src []byte, e uint8) {
 		enc := Encoding(int(e) % len(names))
 		want, _ := decodeAll(t, src, enc)
@@ -245,8 +247,10 @@ func TestDecodeCodePage(t *testing.T) {
 		{1252, "caf\xe9 \x80", "café €", 0},
 		{1252, "\x81", "\u0081", 0}, // undefined: the C1 control, as WHATWG and Windows give
 		{932, "\x82\xa0x", "あx", 0},
-		{932, "\x82", "\uFFFD", 1},   // a lead byte at the end
-		{437, "a\xb0", "a\uFFFD", 1}, // not decoded here
+		{932, "\x82", "\uFFFD", 1},    // a lead byte at the end
+		{1361, "a\xb0", "a\uFFFD", 1}, // Johab: not decoded here
+		{437, "a\xb0", "a\u2591", 0},
+		{850, "\x90l\x8ave", "\u00c9l\u00e8ve", 0},
 		{Symbol, "a\xb7\xb8", "a•\uFFFD", 1},
 		{65001, "\xe2\x82\xac", "€", 0},
 	} {
