@@ -17,6 +17,15 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   go-fast-rtf "content this version does not read: equation (2)",
   go-fast-xml its own sentences; both msbin and ooxml sorted "10 …" before
   "2 …". The libraries switch to it in their own PRs.
+- **Package `order`:** the reading order of the shapes of a drawn page
+  (a slide, a notes page, a Visio page): from the top down, left to right
+  among shapes that start beside each other, what lies outside the page
+  after what is on it, and shapes whose place is not known last
+  (`Sort`, `Rank`, `Item`, and `Rect` for a shape's box). Moved from
+  go-fast-ooxml's internal/order with its behaviour and tests unchanged;
+  go-fast-msbin sorted its slides' shapes by top then left, so a
+  presentation could read in one order as .pptx and in another as .ppt.
+  The libraries switch to it in their own PRs.
 
 ## v0.1.33 (schema 0.2)
 
