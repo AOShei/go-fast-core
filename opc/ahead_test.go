@@ -144,36 +144,39 @@ func TestScanAhead(t *testing.T) {
 	}
 }
 
-// Closing a part read ahead before its end stops the goroutine; the race
-// detector watches the channels (CI runs the tests with -race).
+// Closing a part read ahead before its end stops the goroutine: Close
+// returns once it has ended (its done channel is closed). The race
+// detector watches the channels (CI runs the tests with -race). The
+// number of goroutines is not compared: a goroutine that has ended may be
+// counted a moment longer, and other tests' may come and go.
 func TestCloseAhead(t *testing.T) {
 	data := zipOf(t, zm{name: "big.xml", body: bigPart()})
 	p := open(t, data, noLimits)
-	before := runtime.NumGoroutine()
-	for range 20 {
+	ended := func(rc io.ReadCloser) bool {
+		select {
+		case <-rc.(*chunks).done:
+			return true
+		default:
+			return false
+		}
+	}
+	for i := range 21 {
 		rc, err := p.Chunks("big.xml", true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		buf := make([]byte, 100)
-		if _, err := rc.Read(buf); err != nil {
-			t.Fatal(err)
+		if i < 20 { // the last is closed without a read at all
+			buf := make([]byte, 100)
+			if _, err := rc.Read(buf); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := rc.Close(); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// Closed without a read at all.
-	rc, _ := p.Chunks("big.xml", true)
-	rc.Close()
-	for range 100 {
-		if runtime.NumGoroutine() <= before {
-			break
+		if !ended(rc) {
+			t.Fatalf("%d: the read-ahead goes on after Close", i)
 		}
-		runtime.Gosched()
-	}
-	if n := runtime.NumGoroutine(); n > before {
-		t.Errorf("%d goroutines, %d before", n, before)
 	}
 	if _, err := p.Chunks("missing.xml", true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing part: %v", err)
