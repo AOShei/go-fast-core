@@ -2,7 +2,7 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.1.33 (schema 0.2)
 
 - **`Image.Href`**: where an image links to when the image itself is a
   link (a picture inside a link, a picture with a link of its own).
