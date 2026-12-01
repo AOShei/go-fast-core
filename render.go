@@ -453,6 +453,13 @@ func (r *renderer) markdown(b *Block, joined bool) {
 		r.markdownTable(b.Table, joined)
 
 	case KindImage:
+		href := ""
+		if b.Image != nil {
+			href = b.Image.Href
+		}
+		if href != "" {
+			w.WriteByte('[')
+		}
 		w.WriteString("![")
 		w.WriteString(strings.NewReplacer("[", "\\[", "]", "\\]").Replace(oneLine(b.Text)))
 		w.WriteString("](")
@@ -460,6 +467,9 @@ func (r *renderer) markdown(b *Block, joined bool) {
 			w.WriteString(strings.NewReplacer(" ", "%20", ")", "%29").Replace(b.Image.ID))
 		}
 		w.WriteByte(')')
+		if href != "" {
+			w.WriteString("](" + linkDestination(href, false) + ")")
+		}
 
 	case KindFootnote:
 		first := ""

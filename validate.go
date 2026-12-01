@@ -305,6 +305,7 @@ func (v *validator) block(b *Block, bp string) {
 	if img := b.Image; img != nil {
 		v.text(bp+".image.id", img.ID)
 		v.text(bp+".image.mime", img.MIME)
+		v.text(bp+".image.href", img.Href)
 		if img.Width < 0 || img.Height < 0 {
 			v.bad("%s: negative image size", bp)
 		}

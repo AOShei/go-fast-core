@@ -2,6 +2,28 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **`Image.Href`**: where an image links to when the image itself is a
+  link (a picture inside a link, a picture with a link of its own).
+  Validated as text; `Markdown()` writes `[![alt](id)](href)`. No
+  library could give it before, having nowhere to put it. An addition:
+  the schema stays 0.2. Agreed by Andrew (R3-10).
+- **`ExternalReferenceMessage(n, detail)`**: the message of
+  `input.external_reference`, worded the same in every library ("3
+  references to files or addresses outside the document (linked
+  pictures, a template); nothing was fetched"). The libraries worded it
+  each their own way, ooxml differently by format. Agreed by Andrew
+  (R3-3).
+- **README, rule for authors 10:** where one frame or shape holds both a
+  picture and text, the `image` block comes first and the text follows.
+  go-fast-odf did so; go-fast-ooxml gave Word's text-box text first and
+  changes. Agreed by Andrew (R3-6).
+- **README and `HeaderRows`:** a table's header rows may be all its rows,
+  where the file declares a table's only rows headers. `Validate`
+  already allowed it; go-fast-odf required a row of body and changes.
+  Agreed by Andrew (R3-7).
+
 ## v0.1.32 (schema 0.2)
 
 - **Package `fieldcode`:** the type of a Word field from its instruction

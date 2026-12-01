@@ -369,6 +369,8 @@ type Span struct {
 // (each with its own Loc.Range) rather than emit one giant table.
 type Table struct {
 	// HeaderRows is the number of leading rows that are column headers.
+	// It may be every row, where the file declares a table's only rows
+	// headers (a one-row slide table whose first row is marked header).
 	HeaderRows int        `json:"header_rows,omitempty"`
 	Rows       [][]string `json:"rows"`
 	Merges     []Merge    `json:"merges,omitempty"`
@@ -432,4 +434,10 @@ type Image struct {
 	// guaranteed only on the first of them in document order; later ones
 	// may leave it nil.
 	Data []byte `json:"data,omitempty"`
+	// Href is where the image links to when the image itself is a link (a
+	// picture inside a link, a picture with a link of its own): an
+	// address, or "#place" inside the document, as a span's Href is. It
+	// counts against the text budget as other link targets do. The areas
+	// of an image map, each with a link of its own, are not this.
+	Href string `json:"href,omitempty"`
 }
