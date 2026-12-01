@@ -27,7 +27,10 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
+	"unsafe"
 )
 
 // Errors. Each is wrapped with what was wrong.
@@ -483,14 +486,54 @@ func (s *Stream) ReadAt(p []byte, off int64) (int, error) {
 // reaches it; a well-formed file has one storage for each entry.
 func (f *File) find(parent int, name string) (int, bool) {
 	f.indexOnce.Do(f.buildIndex)
-	i, ok := f.index[parent][strings.ToLower(name)]
+	// The name lowered on the stack, and looked up without making a
+	// string of it (the compiler does not, for a map index).
+	var buf [128]byte
+	i, ok := f.index[parent][string(appendLower(buf[:0], name))]
 	return i, ok
+}
+
+// appendLower appends s lowered as strings.ToLower lowers it (a byte that
+// is not UTF-8 becomes U+FFFD there too), without the copy ToLower makes
+// of each name with a capital in it.
+func appendLower(dst []byte, s string) []byte {
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			dst = append(dst, c)
+			i++
+			continue
+		}
+		r, n := utf8.DecodeRuneInString(s[i:])
+		dst = utf8.AppendRune(dst, unicode.ToLower(r))
+		i += n
+	}
+	return dst
 }
 
 // buildIndex indexes the children of every storage reached from the
 // root, visiting each entry at most once, without recursion.
 func (f *File) buildIndex() {
 	f.index = map[int]map[string]int{}
+	// Every name lowered into one string, the keys slices of it: one
+	// allocation for the file, not one for each name with a capital.
+	size := 0
+	for i := range f.entries {
+		size += len(f.entries[i].name)
+	}
+	lowered := make([]byte, 0, size+size/8) // lowering may lengthen a name a little
+	at := make([]int32, len(f.entries)+1)
+	for i := range f.entries {
+		at[i] = int32(len(lowered))
+		if e := &f.entries[i]; e.kind == kindStorage || e.kind == kindStream {
+			lowered = appendLower(lowered, e.name)
+		}
+	}
+	at[len(f.entries)] = int32(len(lowered))
+	all := unsafe.String(unsafe.SliceData(lowered), len(lowered)) // never written again
 	seen := make([]bool, len(f.entries))
 	seen[0] = true
 	storages := []int{0}
@@ -511,7 +554,7 @@ func (f *File) buildIndex() {
 			seen[i] = true
 			e := &f.entries[i]
 			if e.kind == kindStorage || e.kind == kindStream {
-				key := strings.ToLower(e.name)
+				key := all[at[i]:at[i+1]]
 				if _, dup := names[key]; !dup {
 					names[key] = int(i)
 				}

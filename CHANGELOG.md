@@ -26,6 +26,15 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   holds something; and where the storage's class names a Word, Excel or
   PowerPoint document whose streams are there, that document is the
   object, whatever stream is beside it.
+- **`cfb`: names compared without a copy each.** The index of a compound
+  file's entries lowered every name with a capital in it into a string
+  of its own, and every lookup lowered the name looked up (go-fast-email
+  found it on .msg files). The names are now lowered into one string for
+  the file, and a name looked up is lowered on the stack, the same
+  lowering as `strings.ToLower` (`FuzzAppendLower` compares them). On a
+  message of 30 storages and 150 property streams, opened and every
+  stream found: 1.05 to 0.95 million instructions (-10%), 816 to 504
+  allocations, 79 to 77 KB.
 
 ## v0.2.0 (schema 0.3)
 
