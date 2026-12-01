@@ -4,6 +4,14 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## Unreleased
 
+- **Stored kind `element_data`** (Andrew, 2026-12-01): values an element
+  carries for programs and does not show (a link's type, audience or
+  language; a label a reading profile gives an element, such as which of
+  two readings is the correction), the source in `name`. go-fast-xml put
+  them under `custom_property`, which is for author-defined properties;
+  making every one a visible `attribute` note would fill Markdown and text
+  with codes. Text a reader is shown (a link's title) stays an `attribute`
+  note.
 - **Package `numbering`:** the labels of Word's numbered lists, once for
   the three libraries that had a copy of the engine (go-fast-ooxml's
   internal/wml/numbering.go, go-fast-msbin's and go-fast-rtf's copies of
