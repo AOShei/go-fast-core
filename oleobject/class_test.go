@@ -25,6 +25,10 @@ func TestStreamThatHoldsData(t *testing.T) {
 		obj("class-excel", excel, stream("CONTENTS", "something"), stream("Workbook", "a workbook")),
 		obj("no-class", [16]byte{}, stream("CONTENTS", "%PDF"), stream("Workbook", "a workbook")),
 		obj("only-empty", [16]byte{}, stream("CONTENTS", "")),
+		// Another program's streams beside an empty CONTENTS: the
+		// storage is the object, handed on whole (go-fast-odf found 10).
+		obj("wordperfect", [16]byte{}, stream("contents", ""), stream("\x03WP61", "WordPerfect data"), stream("\x03META", "meta")),
+		obj("empty-native-alone", [16]byte{}, stream("\x01Ole10Native", ""), stream("\x01Ole", "x")),
 		obj("empty-native", [16]byte{}, stream("\x01Ole10Native", ""), stream("WordDocument", "a document")),
 		obj("class-word", word, stream("\x01Ole10Native", "\x05\x00\x00\x00raw!!"), stream("WordDocument", "a document")),
 		obj("class-ppt", ppt, stream("Package", "PK"), stream("PowerPoint Document", "slides")),
@@ -37,7 +41,7 @@ func TestStreamThatHoldsData(t *testing.T) {
 	}
 	for name, want := range map[string]Kind{
 		"empty-contents": Excel, "lower-contents": Excel, "class-excel": Excel, "no-class": Contents,
-		"only-empty": Contents, "empty-native": Word, "class-word": Word, "class-ppt": PowerPoint, "class-other": Package,
+		"only-empty": Storage, "wordperfect": Storage, "empty-native-alone": Storage, "empty-native": Word, "class-word": Word, "class-ppt": PowerPoint, "class-other": Package,
 	} {
 		if o := Inspect(f, name, name); o.Kind != want {
 			t.Errorf("%s: kind %d, want %d", name, o.Kind, want)
@@ -54,6 +58,14 @@ func TestStreamThatHoldsData(t *testing.T) {
 	inner, err := cfb.Open(bytes.NewReader(got), int64(len(got)))
 	if err != nil || !inner.Has("Workbook") {
 		t.Errorf("the workbook written out: %v", err)
+	}
+	if o := Inspect(f, "wordperfect", "wordperfect"); o.MIME != "application/x-ole-storage" || o.Size != 0 || o.Name != "wordperfect" {
+		t.Errorf("wordperfect: %+v", o)
+	}
+	if _, got, _, err := Inspect(f, "wordperfect", "wordperfect").Read(f, 1<<20); err != nil {
+		t.Errorf("wordperfect: %v", err)
+	} else if inner, err := cfb.Open(bytes.NewReader(got), int64(len(got))); err != nil || !inner.Has("\x03WP61") || !inner.Has("contents") {
+		t.Errorf("wordperfect written out whole: %v", err)
 	}
 	if k := classKind([16]byte{}); k != Storage {
 		t.Errorf("no class: %d", k)

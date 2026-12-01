@@ -215,7 +215,12 @@ func FuzzObject(f *testing.F) {
 		}
 		cf := open(t, map[string][]byte{"o/\x01Ole10Native": b, "o/\x01Ole": b})
 		o := Inspect(cf, "o", "o")
-		if _, data, _, err := o.Read(cf, 1<<20); err == nil && len(data) > len(b) {
+		// A file in a stream is no more than the stream; an empty stream
+		// holds none, and the storage is the object.
+		if (o.Kind == Storage) != (len(b) == 0) {
+			t.Fatalf("kind %d for a stream of %d bytes", o.Kind, len(b))
+		}
+		if _, data, _, err := o.Read(cf, 1<<20); err == nil && o.Kind != Storage && len(data) > len(b) {
 			t.Fatal("more than the stream")
 		}
 	})

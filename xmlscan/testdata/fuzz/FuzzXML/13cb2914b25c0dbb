@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<?xml version=\"1.0\" encoding=\x0fUTF-8\xf1.\xaa\x8e\x95\a\" sta\xeb\xeb\xeb\xeb\xeb\xeb\xeb뀀\x80vvvvvvvv\x80\x80\x80e=\"ye&\"?><w:p xmlns:space=\"pres\r++e\":w=\"ur\r:w\"><w:r><w:t xml:space=\"pres+++e\">9x </w:t></w:r></w:p>")
