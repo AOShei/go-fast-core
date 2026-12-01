@@ -1,5 +1,10 @@
 package gofastcore
 
+import (
+	"strconv"
+	"strings"
+)
+
 // Warning records a non-fatal problem encountered during extraction.
 //
 // A warning states what happened. It never recommends what to do next:
@@ -169,3 +174,27 @@ const (
 	// and failed for any other reason. Severity error.
 	WarnChildFailed = "child.failed"
 )
+
+// ExternalReferenceMessage is the message of WarnInputExternalReference,
+// worded the same in every library. n is the number of places in the
+// input that refer outside it, counted as the README says (the same
+// address used in two places counts twice). detail, when it is not
+// empty, says what they are ("linked pictures, a template") and is put in
+// brackets; a library that names a single reference (an attachment's
+// path) gives n 1 and the name as detail.
+func ExternalReferenceMessage(n int, detail string) string {
+	var b strings.Builder
+	b.WriteString(strconv.Itoa(n))
+	if n == 1 {
+		b.WriteString(" reference to a file or address outside the document")
+	} else {
+		b.WriteString(" references to files or addresses outside the document")
+	}
+	if detail != "" {
+		b.WriteString(" (")
+		b.WriteString(detail)
+		b.WriteByte(')')
+	}
+	b.WriteString("; nothing was fetched")
+	return b.String()
+}

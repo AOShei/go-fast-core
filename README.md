@@ -46,8 +46,8 @@ A block has a `Kind`, usually `Text`, and kind-specific fields:
 | `heading` | heading text | 1–6 | `Marker` for a numbered heading; `Attrs["level"]` if the source level is deeper than 6 |
 | `paragraph` | paragraph text | | |
 | `list_item` | item text without the marker | nesting depth, from 1 | `Ordered`, `Marker` |
-| `table` | empty | | `Table` (rows of cell strings, header row count, merges, details of cells); `Attrs`: `name`, `role` (`chart`, `pivot`), for a chart `chart`, `x_axis`, `y_axis` |
-| `image` | alt text or description | | `Image` (id, MIME, pixel size, optional bytes) |
+| `table` | empty | | `Table` (rows of cell strings, header row count, which may be every row where the file declares a table's only rows headers, merges, details of cells); `Attrs`: `name`, `role` (`chart`, `pivot`), for a chart `chart`, `x_axis`, `y_axis` |
+| `image` | alt text or description | | `Image` (id, MIME, pixel size, optional bytes, the address the image links to when it is a link) |
 | `code` | verbatim code | | `Attrs["language"]` |
 | `quote` | quoted text | nesting depth, from 1 | |
 | `caption` | caption text | | |
@@ -159,7 +159,7 @@ text.encode("utf-8")[span["start"]:span["end"]].decode("utf-8")
 
 ### Images
 
-Every image is a block unless the caller asks for none (`ImagesNone`): where a picture stands is context, its alternative text is text its author wrote, and a caller may want to look at the picture itself (`ImagesData`). `Image.ID` identifies the image resource, not the block. Equal IDs mean equal bytes, and several blocks may share one ID (a logo on every page). With `ImagesData`, the bytes are guaranteed only on the first block with a given ID in document order; repeats may omit them.
+Every image is a block unless the caller asks for none (`ImagesNone`): where a picture stands is context, its alternative text is text its author wrote, and a caller may want to look at the picture itself (`ImagesData`). `Image.ID` identifies the image resource, not the block. `Image.Href` is where the image links to when the image itself is a link (a picture inside a link, a picture with a link of its own): `Markdown()` writes it as a link around the image. Each area of an image map has a link of its own and is not this. Equal IDs mean equal bytes, and several blocks may share one ID (a logo on every page). With `ImagesData`, the bytes are guaranteed only on the first block with a given ID in document order; repeats may omit them.
 
 ## Warnings
 
@@ -198,7 +198,7 @@ Shared codes (constants `Warn*`):
 | `input.decrypted` | The input was encrypted and was decrypted (`Metadata.Encrypted` is set); the message names the scheme and which password or certificate opened it. Info |
 | `input.trailing_data` | Data follows the logical end of the file; its text is in the stored part with `Attrs["stored"]` `after_end`. The message says how many bytes follow the end |
 | `input.active_content` | The input contains something meant to be run, or an instruction to run something: macros, scripts, an action that starts a program or opens a file. It is not read and never run |
-| `input.external_reference` | The input refers to a file or address outside itself other than by an ordinary hyperlink: a remote template, a linked picture, an action that sends or loads data. Nothing is fetched or sent. The number the message gives is of the places that refer outside: each picture, object, field or action that does, and each reference of the file as a whole (a template, a data source) once; the same address used in two places counts twice, and a field together with the linked picture or object it shows is one place |
+| `input.external_reference` | The input refers to a file or address outside itself other than by an ordinary hyperlink: a remote template, a linked picture, an action that sends or loads data. Nothing is fetched or sent. The number the message gives is of the places that refer outside: each picture, object, field or action that does, and each reference of the file as a whole (a template, a data source) once; the same address used in two places counts twice, and a field together with the linked picture or object it shows is one place. Every library words the message with `ExternalReferenceMessage(n, detail)` |
 | `input.ambiguous` | The input can be read as two different documents depending on the program, such as an archive that names a member twice in two ways |
 | `table.region_split` | A sparse area of a sheet was written as tables of one row each instead of one mostly empty table; the message gives the count. Info |
 | `table.formula_no_value` | Cells hold formulas with no stored result, so they are empty; formulas are not evaluated. Info |
@@ -291,6 +291,7 @@ Exclusion cuts exactly the ranges that carry the reason.
    - A note in a label (a list label, a heading's number) follows the block the label marks. A note in a table cell follows the table (rule 8).
    - A note the file attaches to an object rather than to text follows that object's blocks. A comment on a shape follows the shape's text; a comment on a sheet's cell stands at that cell (after the table, for a table's cell: rule 8). One whose shape gives no block, or one attached only to a point of the page or to the page as a whole, follows the page's own content.
    - A note found by its place on the page rather than by a reference, as in a PDF, stays where it is printed.
+10. **A picture comes before the text that goes with it in one object.** Where one frame or shape holds both a picture and text (a picture with a text box in the same frame, text written on a picture, a shape filled with a picture that has text of its own), its `image` block comes first and the text follows, as the frame's content reads in order. With `ImagesNone` there is no image block, and the text stands where it would have followed it.
 
 ## Extractor interface
 
