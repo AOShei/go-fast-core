@@ -1,0 +1,3 @@
+go test fuzz v1
+string("<r><s a=\"1>2\x04><t\xff\xfe\xfd\x80\x81\"><x \"y=''/><t c='\"<>'/></s><k b=\"c\"/></r>")
+bool(false)

@@ -165,12 +165,20 @@ The module version is the Go module's tag. The schema version is the `schema_ver
     decoded, so `Stats` counts nothing in them and an error in them is
     not found. With `Recover` or `Resolve`, where what is inside can
     change the structure, it reads token by token as before. A 4 MB
-    body skipped whole: 145 to 107 million instructions (-26.2%); one
-    three quarters skipped: 146 to 114 million (-21.9%). Internal
+    body skipped whole: 145 to 113 million instructions (-21.6%); one
+    three quarters skipped: 146 to 119 million (-18.2%). Internal
     only: no option lets a caller skip elements (Andrew: if one is ever
     offered, its documentation and defaults must be built with care,
     reading everything by default). Fuzzed against token-by-token reading
-    (`FuzzSkip`).
+    (`FuzzSkip`, whole in memory and through a 16-byte window).
+    **Fixed before release:** the first version followed every quote in
+    a start tag, where the scanner reads a quote in an attribute's name
+    as part of the name (`<x "y=''/>`), so `Skip` lost its place and
+    read on to the end of the input; CI's fuzzing found it. The skipped
+    tags are now passed over by the scanner's own grammar (name, `=`,
+    quoted value), and a tag with an error is handed to the full reader,
+    which reports it as before. (The gains above are measured with the
+    fix; the first version's were -26.2% and -21.9%.)
   - `order.Sort` sorts with `slices.SortStableFunc`, the same algorithm
     as `sort.SliceStable` without reflection or allocation, in the same
     order (a test compares it with the old sort on random pages, ties and

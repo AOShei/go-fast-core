@@ -96,13 +96,16 @@ func FuzzSkip(f *testing.F) {
 	f.Add(`<r xmlns:p="u"><s xmlns:p="v"><p:a/></s><p:b/></r>`, true)
 	f.Add(`<r><s><!-- <s> --><![CDATA[</s>]]></s></r>`, false)
 	f.Fuzz(func(t *testing.T, doc string, markup bool) {
-		opts := &Options{Markup: markup}
-		slow := tokensAfterSkips(doc, false, opts)
-		if !strings.HasSuffix(slow, "EOF <nil> depth 0") {
-			return
-		}
-		if fast := tokensAfterSkips(doc, true, opts); fast != slow {
-			t.Fatalf("slow %s\nfast %s", slow, fast)
+		// Whole in memory, and through a small window, where a tag can
+		// be cut by the window's end.
+		for _, opts := range []*Options{{Markup: markup}, {Markup: markup, BufferSize: 16}} {
+			slow := tokensAfterSkips(doc, false, opts)
+			if !strings.HasSuffix(slow, "EOF <nil> depth 0") {
+				continue
+			}
+			if fast := tokensAfterSkips(doc, true, opts); fast != slow {
+				t.Fatalf("buffer %d:\nslow %s\nfast %s", opts.BufferSize, slow, fast)
+			}
 		}
 	})
 }
