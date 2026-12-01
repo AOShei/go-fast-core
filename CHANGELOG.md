@@ -35,6 +35,9 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   message of 30 storages and 150 property streams, opened and every
   stream found: 1.05 to 0.95 million instructions (-10%), 816 to 504
   allocations, 79 to 77 KB.
+- **README, "How each format maps":** the email row says every block of
+  a message has `Loc.Anchor` = its Message-ID (a calendar's, the UID),
+  as go-fast-email gives it since its #41.
 
 ## v0.2.0 (schema 0.3)
 
