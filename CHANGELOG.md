@@ -158,6 +158,19 @@ The module version is the Go module's tag. The schema version is the `schema_ver
     walked once, instead of every span for every byte (P-3). A block
     ending in 4,000 short hidden passages: 569 to 50 million
     instructions (-91.2%); an ordinary block, unchanged (+0.0%).
+  - `xmlscan`: `Skip` reads only the structure of the element it passes
+    over (P-4): start and end tags as deep as they nest, and the
+    comments, processing instructions and CDATA sections that could hide
+    one; text and attributes inside are passed over without being
+    decoded, so `Stats` counts nothing in them and an error in them is
+    not found. With `Recover` or `Resolve`, where what is inside can
+    change the structure, it reads token by token as before. A 4 MB
+    body skipped whole: 145 to 107 million instructions (-26.2%); one
+    three quarters skipped: 146 to 114 million (-21.9%). Internal
+    only: no option lets a caller skip elements (Andrew: if one is ever
+    offered, its documentation and defaults must be built with care,
+    reading everything by default). Fuzzed against token-by-token reading
+    (`FuzzSkip`).
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

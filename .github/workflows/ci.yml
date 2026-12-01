@@ -101,6 +101,7 @@ jobs:
           - ./charset FuzzPiecesAgree
           - ./xmlscan FuzzXML
           - ./xmlscan FuzzXMLScanner
+          - ./xmlscan FuzzSkip
           - ./cfb FuzzCFB
           - ./vba FuzzProject
           - ./rfc822 FuzzHeader
