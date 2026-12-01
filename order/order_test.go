@@ -1,6 +1,12 @@
 package order
 
-import "testing"
+import (
+	"math"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"testing"
+)
 
 // Reading order: from the top down, left to right among shapes that
 // start beside each other, what is off the page after what is on it.
@@ -72,5 +78,71 @@ func TestSortStable(t *testing.T) {
 		if it.First != i+1 {
 			t.Fatalf("order: %+v", items)
 		}
+	}
+}
+
+// Sort gives what sort.SliceStable with the less functions it had gave,
+// on random pages, with ties, and with coordinates that are not numbers.
+func TestSortAsBefore(t *testing.T) {
+	old := func(items []Item) {
+		sort.SliceStable(items, func(i, j int) bool {
+			a, b := &items[i], &items[j]
+			if a.Rank != b.Rank {
+				return a.Rank < b.Rank
+			}
+			if a.Rank == Unplaced {
+				return false
+			}
+			if a.Box.Y0 != b.Box.Y0 {
+				return a.Box.Y0 < b.Box.Y0
+			}
+			return a.Box.X0 < b.Box.X0
+		})
+		for i := 0; i < len(items) && items[i].Rank != Unplaced; {
+			middle := (items[i].Box.Y0 + items[i].Box.Y1) / 2
+			j := i + 1
+			for j < len(items) && items[j].Rank == items[i].Rank && items[j].Box.Y0 < middle {
+				j++
+			}
+			if j-i > 1 {
+				row := items[i:j]
+				sort.SliceStable(row, func(a, b int) bool { return row[a].Box.X0 < row[b].Box.X0 })
+			}
+			i = j
+		}
+	}
+	r := rand.New(rand.NewPCG(5, 6))
+	coord := func() float64 {
+		switch r.IntN(20) {
+		case 0:
+			return math.NaN()
+		case 1:
+			return math.Inf(-1)
+		}
+		return float64(r.IntN(30) * 10)
+	}
+	for range 5000 {
+		items := make([]Item, r.IntN(60))
+		for i := range items {
+			x, y := coord(), coord()
+			items[i] = Item{Box: Rect{X0: x, Y0: y, X1: x + 50, Y1: y + float64(r.IntN(80))}, Rank: uint8(r.IntN(3)), First: i}
+		}
+		want := slices.Clone(items)
+		old(want)
+		Sort(items)
+		for i := range items {
+			if items[i].First != want[i].First {
+				t.Fatalf("at %d: %d, before %d", i, items[i].First, want[i].First)
+			}
+		}
+	}
+	// No allocation.
+	items := make([]Item, 200)
+	for i := range items {
+		items[i] = Item{Box: Rect{X0: coord(), Y0: coord()}, First: i}
+	}
+	work := make([]Item, len(items))
+	if n := testing.AllocsPerRun(20, func() { copy(work, items); Sort(work) }); n != 0 {
+		t.Errorf("Sort allocates %v times", n)
 	}
 }

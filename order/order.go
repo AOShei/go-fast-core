@@ -10,7 +10,7 @@
 // behaviour is unchanged.
 package order
 
-import "sort"
+import "slices"
 
 // Rect is a shape's upright bounding box on the page: X0, Y0 its top left
 // corner and X1, Y1 its bottom right, y growing downward, in any unit the
@@ -50,18 +50,20 @@ func Rank(box Rect, boxed bool, w, h float64) uint8 {
 // page comes after what is on it. Items whose place is not known come
 // last, in the order they are stored.
 func Sort(items []Item) {
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := &items[i], &items[j]
+	// slices.SortStableFunc sorts as sort.SliceStable did, with the same
+	// algorithm, without reflection or an allocation. A comparison is
+	// below zero exactly where the less function it replaced was true.
+	slices.SortStableFunc(items, func(a, b Item) int {
 		if a.Rank != b.Rank {
-			return a.Rank < b.Rank
+			return int(a.Rank) - int(b.Rank)
 		}
 		if a.Rank == Unplaced {
-			return false
+			return 0
 		}
 		if a.Box.Y0 != b.Box.Y0 {
-			return a.Box.Y0 < b.Box.Y0
+			return before(a.Box.Y0, b.Box.Y0)
 		}
-		return a.Box.X0 < b.Box.X0
+		return before(a.Box.X0, b.Box.X0)
 	})
 	for i := 0; i < len(items) && items[i].Rank != Unplaced; {
 		middle := (items[i].Box.Y0 + items[i].Box.Y1) / 2
@@ -70,9 +72,20 @@ func Sort(items []Item) {
 			j++
 		}
 		if j-i > 1 {
-			row := items[i:j]
-			sort.SliceStable(row, func(a, b int) bool { return row[a].Box.X0 < row[b].Box.X0 })
+			slices.SortStableFunc(items[i:j], func(a, b Item) int { return before(a.Box.X0, b.Box.X0) })
 		}
 		i = j
 	}
+}
+
+// before compares two coordinates as a < b did in the less functions:
+// -1 when a < b, 1 when b < a, and 0 otherwise, a NaN included.
+func before(a, b float64) int {
+	switch {
+	case a < b:
+		return -1
+	case b < a:
+		return 1
+	}
+	return 0
 }

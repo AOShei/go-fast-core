@@ -171,6 +171,12 @@ The module version is the Go module's tag. The schema version is the `schema_ver
     offered, its documentation and defaults must be built with care,
     reading everything by default). Fuzzed against token-by-token reading
     (`FuzzSkip`).
+  - `order.Sort` sorts with `slices.SortStableFunc`, the same algorithm
+    as `sort.SliceStable` without reflection or allocation, in the same
+    order (a test compares it with the old sort on random pages, ties and
+    NaN included). 200 sets of 3 to 200 shapes: 41 to 18 million
+    instructions (-55.9%), 6,555 allocations to none. go-fast-msbin's
+    `large.ppt` regression came partly from these allocations.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only
