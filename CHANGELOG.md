@@ -138,6 +138,45 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   none, the number each font maps, the characters these fonts are known
   by (Symbol's alpha and square root, Wingdings' smiling face and check
   marks), `ByName`, `Code` and `Translate`.
+- **Performance** (measured in user-space instructions per run, the
+  base being the rules commits above, best of three rounds; the output
+  of each workload is byte for byte the same):
+  - `charset`: UTF-16 is decoded in a tight loop for the units of the
+    Basic Multilingual Plane outside the surrogates, the general path
+    kept for surrogates and an odd last byte (P-1). A 4 MB XPS page in
+    UTF-16LE: `NewReader` 427 to 58 million instructions (-86.5%);
+    scanning it with xmlscan, 481 to 112 million (-76.8%).
+  - `xmlscan`: `Attr`, `AttrURI` and `AttrAny` compare a name's length
+    and first byte, from the offsets the tag's parse kept, before the
+    rest, so that most attributes are passed over without a call to
+    compare the names (P-2). A 4 MB Excel sheet read with `Attr` for each
+    cell's `r`, `s` and `t`: 311 to 299 million instructions (-4.0%). A
+    reader that takes a tag's attributes in one pass over `AttrAt`, as
+    the libraries can, does 6.3% fewer than three `Attr` calls.
+  - `blocktext`: where a block ends, the white space the spans with
+    display reasons cover is found from their ranges joined and sorted,
+    walked once, instead of every span for every byte (P-3). A block
+    ending in 4,000 short hidden passages: 569 to 50 million
+    instructions (-91.2%); an ordinary block, unchanged (+0.0%).
+  - `xmlscan`: `Skip` reads only the structure of the element it passes
+    over (P-4): start and end tags as deep as they nest, and the
+    comments, processing instructions and CDATA sections that could hide
+    one; text and attributes inside are passed over without being
+    decoded, so `Stats` counts nothing in them and an error in them is
+    not found. With `Recover` or `Resolve`, where what is inside can
+    change the structure, it reads token by token as before. A 4 MB
+    body skipped whole: 145 to 107 million instructions (-26.2%); one
+    three quarters skipped: 146 to 114 million (-21.9%). Internal
+    only: no option lets a caller skip elements (Andrew: if one is ever
+    offered, its documentation and defaults must be built with care,
+    reading everything by default). Fuzzed against token-by-token reading
+    (`FuzzSkip`).
+  - `order.Sort` sorts with `slices.SortStableFunc`, the same algorithm
+    as `sort.SliceStable` without reflection or allocation, in the same
+    order (a test compares it with the old sort on random pages, ties and
+    NaN included). 200 sets of 3 to 200 shapes: 41 to 18 million
+    instructions (-55.9%), 6,555 allocations to none. go-fast-msbin's
+    `large.ppt` regression came partly from these allocations.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

@@ -416,6 +416,7 @@ type Scanner struct {
 	ascii      bool     // the text of the token being read is known to be ASCII
 	fixValue   []byte   // an attribute value made valid UTF-8, before it is copied to attrBuf
 	namesHigh  bool     // a name in the current start tag has a byte beyond ASCII
+	skipping   bool     // Skip is passing over an element: text and attributes are not read
 	mendedName bool     // an element name of the document was not valid UTF-8 (endTag mends end tags to match)
 	attrFix    [][]byte // the attribute names made valid UTF-8, by index; nil for one that is
 	attrNested [][]byte // entities being expanded in an attribute value
@@ -944,6 +945,16 @@ func (s *Scanner) popFrame() {
 // charData scans text up to the next '<'.
 func (s *Scanner) charData() scanStatus {
 	b := s.buf[s.pos:s.end]
+	if s.skipping {
+		// Skip passes over text to the next '<', or over all the window
+		// holds, without decoding it.
+		if n := bytes.IndexByte(b, '<'); n >= 0 {
+			s.pos += n
+		} else {
+			s.pos = s.end
+		}
+		return skipped
+	}
 	if s.resolve == nil && !s.spans && len(b) <= MaxChunk {
 		// The usual case, as below with what does nothing here left
 		// out: no references to resolve, no span, and no more than one
@@ -1734,9 +1745,12 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		i += 2
 	default:
 		var st scanStatus
-		if s.recover {
+		switch {
+		case s.skipping:
+			i, selfClose, st = s.tagEnd(b, i)
+		case s.recover:
 			i, selfClose, declares, st = s.attrsLenient(b, i)
-		} else {
+		default:
 			i, selfClose, declares, st = s.attrsStrict(b, i)
 		}
 		if st != emitted {
@@ -1764,6 +1778,39 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 	s.kind = Start
 	return emitted // markup sets the span
 }
+
+// tagEnd finds the end of a start tag from b[i:] for Skip, which passes
+// over the attributes without reading them: it only follows quotes, so
+// that a '>' in a value does not end the tag. A tag it cannot follow so
+// (a '<' outside a value) is read by attrsStrict, which says what is
+// wrong with it. No namespace is declared: what a skipped element
+// declares is in scope only inside it.
+func (s *Scanner) tagEnd(b []byte, i int) (int, bool, scanStatus) {
+	for i < len(b) {
+		switch c := b[i]; c {
+		case '>':
+			return i + 1, i > 0 && b[i-1] == '/', emitted
+		case '"', '\'':
+			j := bytes.IndexByte(b[i+1:], c)
+			if j < 0 {
+				return i, false, needMore
+			}
+			i += j + 2
+		case '<':
+			i, selfClose, _, st := s.attrsStrict(b, i)
+			return i, selfClose, st
+		default:
+			i++
+			for i < len(b) && !tagStops[b[i]] {
+				i++
+			}
+		}
+	}
+	return i, false, needMore
+}
+
+// tagStops are the bytes tagEnd stops at.
+var tagStops = [256]bool{'>': true, '"': true, '\'': true, '<': true}
 
 // attrsStrict reads the attributes of a start tag from b[i:], up to and
 // including the tag's end, as well-formed XML has them: any error ends the
@@ -2230,6 +2277,15 @@ func (s *Scanner) Is(space Space, local string) bool {
 	return s.space == space && string(s.local) == local
 }
 
+// localIs reports whether the local name of a is local: the length and
+// the first byte before the rest, so that most attributes, which differ
+// in one of them, are passed over without a call to compare the names.
+func (s *Scanner) localIs(a *attr, local string) bool {
+	l := a.name + a.colon + 1
+	n := int(a.nameEnd - l)
+	return n == len(local) && (n == 0 || s.tag[l] == local[0] && (n == 1 || string(s.tag[l+1:a.nameEnd]) == local[1:]))
+}
+
 func (s *Scanner) attrName(a *attr) []byte  { return s.tag[a.name:a.nameEnd] }
 func (s *Scanner) attrLocal(a *attr) []byte { return s.tag[a.name+a.colon+1 : a.nameEnd] }
 func (s *Scanner) attrPrefix(a *attr) []byte {
@@ -2246,7 +2302,7 @@ func (s *Scanner) attrPrefix(a *attr) []byte {
 func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
-		if string(s.attrLocal(a)) != local {
+		if !s.localIs(a, local) {
 			continue
 		}
 		if s.spaceOf(s.resolveBind(s.attrPrefix(a), false)) != space {
@@ -2262,7 +2318,7 @@ func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
 func (s *Scanner) AttrURI(uri, local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
-		if string(s.attrLocal(a)) != local {
+		if !s.localIs(a, local) {
 			continue
 		}
 		if string(s.attrURI(a)) == uri {
@@ -2278,7 +2334,7 @@ func (s *Scanner) AttrURI(uri, local string) ([]byte, bool) {
 func (s *Scanner) AttrAny(local string) ([]byte, bool) {
 	for i := range s.attrs {
 		a := &s.attrs[i]
-		if string(s.attrLocal(a)) == local {
+		if s.localIs(a, local) {
 			return s.attrValue(i), true
 		}
 	}
@@ -2733,8 +2789,19 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 
 // Skip reads past the end of the element whose Start token is current. It
 // reports false if the input ended first.
+//
+// It reads no more than the structure: the start and end tags, as deep as
+// they nest, and the comments, processing instructions and CDATA sections
+// that could hide one. The text and the attributes inside are passed over
+// without being decoded or checked, so Stats counts nothing in them (an
+// unknown reference, a byte that is not UTF-8, an attribute or value cut)
+// and an error in them is not found. The rest of the scan is as if the
+// element had been read token by token. With Recover or Resolve, where
+// what is inside can change the structure, Skip reads it token by token.
 func (s *Scanner) Skip() bool {
 	depth := len(s.stack)
+	s.skipping = !s.recover && s.resolve == nil
+	defer func() { s.skipping = false }()
 	for len(s.stack) >= depth {
 		if s.Next() == EOF {
 			return false
