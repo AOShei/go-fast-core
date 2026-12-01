@@ -2,6 +2,22 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **`UnreadContentMessage(items []Unread)`**, with `Unread{N int; One,
+  Many string}`: the message of `input.unread_content`, worded the same
+  in every library, as `ExternalReferenceMessage` words
+  `input.external_reference`: each kind with how many there are, in the
+  singular or the plural as the number asks, the most numerous first and
+  kinds of one number in the order of their names ("2 text boxes drawn on
+  a chart, 1 equation"); entries of one kind are added together. The
+  libraries worded it each their own way: go-fast-msbin with singular and
+  plural forms, go-fast-ooxml with the singular whatever the number,
+  go-fast-odf one warning per kind ("2 embedded objects not read"),
+  go-fast-rtf "content this version does not read: equation (2)",
+  go-fast-xml its own sentences; both msbin and ooxml sorted "10 …" before
+  "2 …". The libraries switch to it in their own PRs.
+
 ## v0.1.33 (schema 0.2)
 
 - **`Image.Href`**: where an image links to when the image itself is a

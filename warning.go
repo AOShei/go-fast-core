@@ -1,6 +1,7 @@
 package gofastcore
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -79,8 +80,9 @@ const (
 
 	// WarnInputUnreadContent: the input holds content of a kind the
 	// extractor does not read (an equation, a sound or video clip, a
-	// plug-in, a dialog sheet); the message names the kind and how many.
-	// It is not in the output. Severity warning.
+	// plug-in, a dialog sheet); the message names the kind and how many,
+	// worded by UnreadContentMessage. It is not in the output. Severity
+	// warning.
 	WarnInputUnreadContent = "input.unread_content"
 	// WarnInputStreamDamaged: a stream or member of the file other than
 	// its main content (styles, numbering, notes, document properties, a
@@ -196,5 +198,59 @@ func ExternalReferenceMessage(n int, detail string) string {
 		b.WriteByte(')')
 	}
 	b.WriteString("; nothing was fetched")
+	return b.String()
+}
+
+// Unread is a kind of content that is not read, and how many pieces of it
+// the input holds, for UnreadContentMessage. One names a single piece
+// ("text box drawn on a chart"), Many any other number ("text boxes drawn
+// on a chart"); a kind is told apart by One.
+type Unread struct {
+	N         int
+	One, Many string
+}
+
+// UnreadContentMessage is the message of WarnInputUnreadContent, worded
+// the same in every library: each kind with how many there are, the most
+// numerous first and kinds of the same number in the order of their
+// names, as in "2 text boxes drawn on a chart, 1 equation". Entries of
+// the same kind (the same One) are added together, and those with no
+// pieces are left out. It returns "" when nothing is left, and then no
+// warning is raised. A kind with no Many is named by One whatever the
+// number.
+func UnreadContentMessage(items []Unread) string {
+	kinds := make([]Unread, 0, len(items))
+	for _, it := range items {
+		if it.N <= 0 {
+			continue
+		}
+		if i := slices.IndexFunc(kinds, func(k Unread) bool { return k.One == it.One }); i >= 0 {
+			kinds[i].N += it.N
+			if kinds[i].Many == "" {
+				kinds[i].Many = it.Many
+			}
+			continue
+		}
+		kinds = append(kinds, it)
+	}
+	slices.SortFunc(kinds, func(a, b Unread) int {
+		if a.N != b.N {
+			return b.N - a.N
+		}
+		return strings.Compare(a.One, b.One)
+	})
+	var b strings.Builder
+	for i, k := range kinds {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Itoa(k.N))
+		b.WriteByte(' ')
+		if k.N == 1 || k.Many == "" {
+			b.WriteString(k.One)
+		} else {
+			b.WriteString(k.Many)
+		}
+	}
 	return b.String()
 }

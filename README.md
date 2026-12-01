@@ -193,7 +193,7 @@ Shared codes (constants `Warn*`):
 | `text.encoding_detected` | The input declares no character encoding and is not UTF-8; it was read in the encoding its bytes were recognised as, which the message names. An extractor uses one only where it is certain, and otherwise refuses the input. Warning |
 | `image.unsupported_encoding` | Image data was requested and an image uses an encoding the extractor cannot deliver; its block has no data |
 | `input.repaired` | The input was structurally damaged and was read by a recovery path |
-| `input.unread_content` | The input holds content of a kind the extractor does not read (an equation, a sound clip, a plug-in); the message names it. Warning |
+| `input.unread_content` | The input holds content of a kind the extractor does not read (an equation, a sound clip, a plug-in); the message names each kind with how many there are. Every library words the message with `UnreadContentMessage(items)`: "2 text boxes drawn on a chart, 1 equation", the most numerous first, a kind named in the singular or the plural as its number asks. Warning |
 | `input.stream_damaged` | A stream or member of the file other than its main content (styles, properties, a manifest, a VBA project) could not be read to its end; what was read is used, and the message names it. Warning |
 | `input.decrypted` | The input was encrypted and was decrypted (`Metadata.Encrypted` is set); the message names the scheme and which password or certificate opened it. Info |
 | `input.trailing_data` | Data follows the logical end of the file; its text is in the stored part with `Attrs["stored"]` `after_end`. The message says how many bytes follow the end |
