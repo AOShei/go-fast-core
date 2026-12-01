@@ -2,7 +2,7 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.2.1 (schema 0.3)
 
 - **Stored kind `element_data`** (Andrew, 2026-12-01): values an element
   carries for programs and does not show (a link's type, audience or
