@@ -20,6 +20,12 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   and json/yaml rows of "How each format maps" describe go-fast-html as
   it changes. `blocktext.Cut` and `CutPoint` are deprecated, kept until
   go-fast-xml stops calling them. Documentation and comments only.
+- **`ExtractChild`: the depth limit raises `limit.exceeded`** (severity
+  error), no longer `child.not_extracted` (warning): reaching
+  `Limits.MaxDepth` is a cut like any other, as README "Bounded input"
+  says. The stub keeps the name, media type and size. A caller that
+  filtered on `child.not_extracted` for the depth limit filters on
+  `limit.exceeded`. README "Embedded documents" says so. (CORE-1)
 
 ## v0.1.34 (schema 0.2)
 

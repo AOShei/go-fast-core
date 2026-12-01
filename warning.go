@@ -157,8 +157,8 @@ const (
 
 	// WarnChildNotExtracted: an embedded document is listed in Children
 	// with its name and size but was not extracted, because no child
-	// extractor was supplied, the depth limit was reached, or the
-	// extractor had nothing to hand over (a limit stopped it first).
+	// extractor was supplied or the extractor had nothing to hand over (a
+	// limit stopped it first). The depth limit is WarnLimitExceeded.
 	WarnChildNotExtracted = "child.not_extracted"
 
 	// WarnChildUnsupported: no extractor handles the embedded document's

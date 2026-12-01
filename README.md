@@ -365,7 +365,7 @@ An email attachment may be a PDF; a PDF may embed a spreadsheet. Extractors do n
 doc.Children = append(doc.Children, opts.ExtractChild(ctx, name, mime, reader, size))
 ```
 
-`ExtractChild` always returns a document, so every embedded file is at least listed with its name and size. When the child was not extracted, the result has no parts and one warning whose code says why: `child.not_extracted` (no `Child` supplied, or depth limit reached), `child.unsupported`, `child.encrypted` or `child.failed`. The last three are chosen from the error the child extractor returned, so a dispatcher should return `ErrUnsupported` for formats it has no extractor for.
+`ExtractChild` always returns a document, so every embedded file is at least listed with its name and size. When the child was not extracted, the result has no parts and one warning whose code says why: `limit.exceeded` (error: the depth limit, `Limits.MaxDepth`, was reached, as Bounded input has it for every cut), `child.not_extracted` (no `Child` supplied, or nothing to hand over), `child.unsupported`, `child.encrypted` or `child.failed`. The last three are chosen from the error the child extractor returned, so a dispatcher should return `ErrUnsupported` for formats it has no extractor for.
 
 The renderers leave children out unless `RenderOptions.Children` is set. Then each child follows the document's own parts, depth first, after a line that names it (`<!-- child 2: report.pdf -->` in Markdown, `[child 2: report.pdf]` in text; a nested child is `child 2.1`), and the same options apply to it. JSON always has the children.
 

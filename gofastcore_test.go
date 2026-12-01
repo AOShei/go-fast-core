@@ -597,7 +597,8 @@ func TestExtractChild(t *testing.T) {
 		t.Error("ExtractChild modified the caller's options")
 	}
 	deepest := root.Children[0].Children[0].Children[0]
-	if len(deepest.Parts) != 0 || deepest.Warnings[0].Code != WarnChildNotExtracted {
+	if len(deepest.Parts) != 0 || deepest.Warnings[0].Code != WarnLimitExceeded || deepest.Warnings[0].Severity != SeverityError ||
+		deepest.Source.Name != "inner-of-inner-of-a.txt" || deepest.Source.Size != 5 {
 		t.Errorf("depth limit did not stop recursion: %+v", deepest)
 	}
 	if root.Children[0].Source.MIME != "text/plain" || root.Children[0].Source.Size != 5 {
