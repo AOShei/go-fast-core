@@ -34,6 +34,26 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   counters and go-fast-ooxml only two, so attributes past the 1,024th on
   one tag were dropped without a warning. The libraries report them in
   their own PRs. (CORE-5)
+- **One wording for budgets and active content** (T2):
+  `TextLimitMessage(what)` and `DecodeLimitMessage(what)` word
+  `limit.exceeded` for the text budget and the decode budget ("the limit
+  on text (Limits.MaxTextBytes) was reached; the sheet is cut off
+  there"), and `ActiveContentMessage(items []Active)`, with `Active{N
+  int; One, Many string; Stored bool}`, words `input.active_content` as
+  `UnreadContentMessage` words its code, saying which kinds were read as
+  text into the stored part and ending "none of it is run". The
+  libraries worded the budgets eight ways ("text limit reached", "the
+  decompressed size limit was reached", "the text budget
+  (Limits.MaxTextBytes) was spent", "the limit on text of N bytes") and
+  active content as many; go-fast-pdf said scripts were "not read" when
+  they are stored (CORE-4, PDF-12). The libraries switch in their own PRs.
+- **README, Warnings:** a shared code is raised once per part or per
+  document, with a count, one message naming every kind it counts
+  (go-fast-xml raised `input.external_reference` once per kind); only
+  `limit.exceeded` is raised once per bound reached (X2). `part.no_text`
+  is info, as five of the eight libraries gave it (nothing is missing
+  from the output); go-fast-html, go-fast-xml and go-fast-odf gave
+  warning (E6). Content left out of the output is never `info` (E6).
 
 ## v0.1.34 (schema 0.2)
 

@@ -32,6 +32,7 @@ const (
 
 	// WarnPartNoText: the part was parsed and contains no text and no
 	// images, e.g. a blank page or a page of vector drawing only.
+	// Severity info: nothing is missing from the output.
 	WarnPartNoText = "part.no_text"
 
 	// WarnPartImageOnly: the part was parsed and contains no text, but
@@ -99,9 +100,10 @@ const (
 	// WarnInputActiveContent: the input contains something meant to be
 	// run, or an instruction to run something: macros, scripts, an action
 	// that starts a program or opens a file (a PDF Launch action). It is
-	// not read and never run. An instruction that names a file or address
-	// outside the input is also WarnInputExternalReference; the two are
-	// separate facts.
+	// never run; code or script text may be read as text into the stored
+	// part. The message is ActiveContentMessage's. An instruction that
+	// names a file or address outside the input is also
+	// WarnInputExternalReference; the two are separate facts.
 	WarnInputActiveContent = "input.active_content"
 
 	// WarnInputExternalReference: the input refers to a file or address
@@ -143,7 +145,10 @@ const (
 	// message says which, and what was left out. It covers anything that
 	// would appear in the output: text, cells, notes, metadata values,
 	// names, labels and addresses; a bound on data used only inside the
-	// extractor needs no warning. Severity error, for every such cut.
+	// extractor needs no warning. Severity error, for every such cut. The
+	// text and decode budgets are worded by TextLimitMessage and
+	// DecodeLimitMessage, the cuts of the XML scanner's bounds by
+	// xmlscan's Stats.CutMessage.
 	WarnLimitExceeded = "limit.exceeded"
 
 	// WarnWarningsOmitted: more warnings were raised on the part or the
@@ -219,38 +224,117 @@ type Unread struct {
 // warning is raised. A kind with no Many is named by One whatever the
 // number.
 func UnreadContentMessage(items []Unread) string {
-	kinds := make([]Unread, 0, len(items))
+	kinds := make([]counted, 0, len(items))
 	for _, it := range items {
-		if it.N <= 0 {
+		kinds = append(kinds, counted{n: it.N, one: it.One, many: it.Many})
+	}
+	return countedList(kinds)
+}
+
+// counted is a kind with its number, as the messages that list kinds
+// have it.
+type counted struct {
+	n         int
+	one, many string
+	stored    bool
+}
+
+// countedList words kinds with their numbers as UnreadContentMessage
+// describes, merging those of one kind (stored if any is), with " (read
+// as text into the stored part)" after a stored one.
+func countedList(items []counted) string {
+	kinds := make([]counted, 0, len(items))
+	for _, it := range items {
+		if it.n <= 0 {
 			continue
 		}
-		if i := slices.IndexFunc(kinds, func(k Unread) bool { return k.One == it.One }); i >= 0 {
-			kinds[i].N += it.N
-			if kinds[i].Many == "" {
-				kinds[i].Many = it.Many
+		if i := slices.IndexFunc(kinds, func(k counted) bool { return k.one == it.one }); i >= 0 {
+			kinds[i].n += it.n
+			if kinds[i].many == "" {
+				kinds[i].many = it.many
 			}
+			kinds[i].stored = kinds[i].stored || it.stored
 			continue
 		}
 		kinds = append(kinds, it)
 	}
-	slices.SortFunc(kinds, func(a, b Unread) int {
-		if a.N != b.N {
-			return b.N - a.N
+	slices.SortFunc(kinds, func(a, b counted) int {
+		if a.n != b.n {
+			return b.n - a.n
 		}
-		return strings.Compare(a.One, b.One)
+		return strings.Compare(a.one, b.one)
 	})
 	var b strings.Builder
 	for i, k := range kinds {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(strconv.Itoa(k.N))
+		b.WriteString(strconv.Itoa(k.n))
 		b.WriteByte(' ')
-		if k.N == 1 || k.Many == "" {
-			b.WriteString(k.One)
+		if k.n == 1 || k.many == "" {
+			b.WriteString(k.one)
 		} else {
-			b.WriteString(k.Many)
+			b.WriteString(k.many)
+		}
+		if k.stored {
+			b.WriteString(" (read as text into the stored part)")
 		}
 	}
 	return b.String()
+}
+
+// Active is a kind of active content the input holds, and how many, for
+// ActiveContentMessage: One names one of them ("VBA project (macros)"),
+// Many any other number ("VBA projects (macros)"). Stored says its code
+// or text is read as text into the stored part (as a macro or script
+// block); otherwise it is not read.
+type Active struct {
+	N         int
+	One, Many string
+	Stored    bool
+}
+
+// ActiveContentMessage is the message of WarnInputActiveContent, worded
+// the same in every library: each kind with how many there are, as
+// UnreadContentMessage has them (the most numerous first, entries of one
+// kind added together), whether it was read as text into the stored part,
+// and that none of it is run: "3 scripts (read as text into the stored
+// part), 1 DDE field; none of it is run". It returns "" when nothing is
+// counted, and then no warning is raised.
+func ActiveContentMessage(items []Active) string {
+	kinds := make([]counted, 0, len(items))
+	for _, it := range items {
+		kinds = append(kinds, counted{n: it.N, one: it.One, many: it.Many, stored: it.Stored})
+	}
+	list := countedList(kinds)
+	if list == "" {
+		return ""
+	}
+	return list + "; none of it is run"
+}
+
+// TextLimitMessage is the message of WarnLimitExceeded when the text
+// budget (Limits.MaxTextBytes) runs out, worded the same in every
+// library: "the limit on text (Limits.MaxTextBytes) was reached; " and
+// then what, which says what is cut or left out there ("the sheet is cut
+// off there", "messages from 12 on are not read"). An empty what leaves
+// the first clause alone.
+func TextLimitMessage(what string) string {
+	return limitMessage("the limit on text (Limits.MaxTextBytes) was reached", what)
+}
+
+// DecodeLimitMessage is the message of WarnLimitExceeded when the decode
+// budget (Limits.MaxDecodedBytes: what the input may decompress or decode
+// to) runs out, worded the same in every library: "the limit on decoded
+// bytes (Limits.MaxDecodedBytes) was reached; " and then what, as for
+// TextLimitMessage ("pictures from there on are named and not read").
+func DecodeLimitMessage(what string) string {
+	return limitMessage("the limit on decoded bytes (Limits.MaxDecodedBytes) was reached", what)
+}
+
+func limitMessage(limit, what string) string {
+	if what == "" {
+		return limit
+	}
+	return limit + "; " + what
 }

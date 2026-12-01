@@ -172,11 +172,11 @@ A warning is a fact about what happened. It never recommends an action.
 
 Warnings local to a part are in `Part.Warnings`; those about the whole file are in `Document.Warnings`. `doc.AllWarnings()` iterates both, and `part.Has(code)` tests one part.
 
-A warning that can be raised many times in one part (once per code page, per charset label, per chapter) is raised once, with a count. As a bound for the rest, `Part.Warn` and `Document.Warn` keep at most `MaxWarnings` (1000) warnings on a part or a document; past it they count the rest in one last `warnings.omitted` warning, whose severity is the highest of those it counts.
+**A shared code is raised once** per part, or once per document for what belongs to the document as a whole, with a count; a warning that could be raised many times (once per code page, per charset label, per chapter, per kind of reference) is one warning whose message counts them, and where it counts several kinds, it names each in that one message (`UnreadContentMessage`, `ExternalReferenceMessage`, `ActiveContentMessage`). `limit.exceeded` is the exception: one for each bound reached, since each cuts something different. As a bound for the rest, `Part.Warn` and `Document.Warn` keep at most `MaxWarnings` (1000) warnings on a part or a document; past it they count the rest in one last `warnings.omitted` warning, whose severity is the highest of those it counts.
 
 | Severity | Meaning |
 |---|---|
-| `info` | Something notable happened; the output is complete |
+| `info` | Something notable happened; the output is complete. Content left out of the output (not read, dropped, cut) is never `info` |
 | `warning` | The output is present but incomplete or degraded, or it is one of more than one way the input can be read |
 | `error` | Content is missing or untrustworthy |
 
@@ -185,7 +185,7 @@ Shared codes (constants `Warn*`):
 | Code | What happened |
 |---|---|
 | `part.failed` | The part could not be parsed; its blocks are missing or incomplete |
-| `part.no_text` | The part was parsed and contains no text and no images |
+| `part.no_text` | The part was parsed and contains no text and no images. Info: nothing is missing from the output, the part has none (five of the eight libraries gave it so; html, xml and odf gave warning, and change) |
 | `part.image_only` | The part was parsed and contains no text, but does contain image content. Reported whatever `Options.Images` is set to |
 | `text.tracked_changes` | The part has tracked changes. Its text is given as if all were accepted; each deletion is kept as a `note` block of type `deletion` |
 | `structure.heading_level_clamped` | The part has headings deeper than six levels; each has level 6 and its real level in `Attrs["level"]` |
@@ -198,12 +198,12 @@ Shared codes (constants `Warn*`):
 | `input.stream_damaged` | A stream or member of the file other than its main content (styles, properties, a manifest, a VBA project) could not be read to its end; what was read is used, and the message names it. Warning |
 | `input.decrypted` | The input was encrypted and was decrypted (`Metadata.Encrypted` is set); the message names the scheme and which password or certificate opened it. Info |
 | `input.trailing_data` | Data follows the logical end of the file; its text is in the stored part with `Attrs["stored"]` `after_end`. The message says how many bytes follow the end |
-| `input.active_content` | The input contains something meant to be run, or an instruction to run something: macros, scripts, an action that starts a program or opens a file. It is not read and never run |
+| `input.active_content` | The input contains something meant to be run, or an instruction to run something: macros, scripts, an action that starts a program or opens a file. It is never run; code or script text may be read as text into the stored part. Every library words the message with `ActiveContentMessage(items)`: each kind with its number, whether it was read into the stored part, and "none of it is run" |
 | `input.external_reference` | The input refers to a file or address outside itself other than by an ordinary hyperlink: a remote template, a linked picture, an action that sends or loads data. Nothing is fetched or sent. The number the message gives is of the places that refer outside: each picture, object, field or action that does, and each reference of the file as a whole (a template, a data source) once; the same address used in two places counts twice, and a field together with the linked picture or object it shows is one place. Every library words the message with `ExternalReferenceMessage(n, detail)` |
 | `input.ambiguous` | The input can be read as two different documents depending on the program, such as an archive that names a member twice in two ways |
 | `table.region_split` | A sparse area of a sheet was written as tables of one row each instead of one mostly empty table; the message gives the count. Info |
 | `table.formula_no_value` | Cells hold formulas with no stored result, so they are empty; formulas are not evaluated. Info |
-| `limit.exceeded` | A limit was reached during extraction, one of `Options.Limits` or a fixed bound of the extractor; the output is cut or left out there, and the message says what |
+| `limit.exceeded` | A limit was reached during extraction, one of `Options.Limits` or a fixed bound of the extractor; the output is cut or left out there, and the message says what. Every library words the text and decode budgets with `TextLimitMessage(what)` and `DecodeLimitMessage(what)` ("the limit on text (Limits.MaxTextBytes) was reached; the sheet is cut off there"), and the XML scanner's cuts with `Stats.CutMessage()` |
 | `warnings.omitted` | More than `MaxWarnings` warnings were raised on the part or document; the rest are counted here, and the message begins with their number. Added by `Warn` at the end of the list; warnings an extractor appends to the list directly can follow it |
 | `child.not_extracted` | An embedded document is listed but was not extracted |
 | `child.unsupported` | No extractor handles the embedded document's format, or it uses an unimplemented feature |
