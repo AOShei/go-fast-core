@@ -26,6 +26,14 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   says. The stub keeps the name, media type and size. A caller that
   filtered on `child.not_extracted` for the depth limit filters on
   `limit.exceeded`. README "Embedded documents" says so. (CORE-1)
+- **xmlscan: `Stats.Cuts()` and `Stats.CutMessage()`**: the sum of the
+  cuts the scanner's bounds make (`AttrsCut`, `ValuesCut`, `NamesCut`,
+  `BindingsCut`, `EntitiesCut`, `Flattened`) and one message naming each
+  with its number. The README now says a reader reports any of them that
+  is not zero with `limit.exceeded` (error): go-fast-odf read none of the
+  counters and go-fast-ooxml only two, so attributes past the 1,024th on
+  one tag were dropped without a warning. The libraries report them in
+  their own PRs. (CORE-5)
 
 ## v0.1.34 (schema 0.2)
 

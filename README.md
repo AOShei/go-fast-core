@@ -489,6 +489,8 @@ Code that more than one library needs lives here once, so that a fix is made onc
 | `Bindings` | namespace declarations in scope before the first element (a part of a Flat OPC document) |
 | `MaxAttrs`, `MaxValueBytes`, `MaxTokenBytes`, `MaxDepth` | bounds; names of open elements keep `MaxNameKept` bytes for their End tokens (a Start token has the whole name) |
 
+**What the bounds cut is reported.** The scanner counts each cut its bounds make in `Stats`: attributes past `MaxAttrs` (`AttrsCut`), values cut (`ValuesCut`), names kept in part for their End tokens (`NamesCut`), namespace declarations not read (`BindingsCut`), references not expanded (`EntitiesCut`), elements deeper than `MaxDepth` read as part of their ancestor (`Flattened`). A reader reports any of them that is not zero with `limit.exceeded` at severity `error`, as Bounded input asks of every cut: `Stats.Cuts()` is their sum, and `Stats.CutMessage()` the message, the same in every library.
+
 Attributes are read by namespace number (`Attr`, `AttrAt`) or by URI (`AttrURI`, `AttrURIAt`). Windows are pooled: `Release` hands one back, `Reset` and `ResetBytes` reuse a scanner. The tests of all three scanners it came from pass, and so does the comparison with `encoding/xml` over the XML parts of the development corpus's zip packages (`TestAgainstEncodingXML`, where `encoding/xml` reads a part). Measured in instructions, against go-fast-ooxml's scanner on the reads of its own benchmarks: 2 to 4.5 percent more on its large generated documents, 1 to 2 percent more on a batch of corpus files (a third of the Office and OpenDocument files); against go-fast-xml's on its corpus, with `Recover`, `Markup` and `Spans`, 13 percent fewer.
 
 ## Schema evolution
