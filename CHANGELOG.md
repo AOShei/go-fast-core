@@ -2,7 +2,7 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.2.0 (schema 0.3)
 
 - **Schema 0.3** (Andrew, 2026-12-01). Core's rule: the schema version
   changes when a field is removed or its meaning changes. Since 0.2 the
