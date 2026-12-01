@@ -138,6 +138,14 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   none, the number each font maps, the characters these fonts are known
   by (Symbol's alpha and square root, Wingdings' smiling face and check
   marks), `ByName`, `Code` and `Translate`.
+- **Performance** (measured in user-space instructions per run, the
+  base being the rules commits above, best of three rounds; the output
+  of each workload is byte for byte the same):
+  - `charset`: UTF-16 is decoded in a tight loop for the units of the
+    Basic Multilingual Plane outside the surrogates, the general path
+    kept for surrogates and an odd last byte (P-1). A 4 MB XPS page in
+    UTF-16LE: `NewReader` 427 to 58 million instructions (-86.5%);
+    scanning it with xmlscan, 481 to 112 million (-76.8%).
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

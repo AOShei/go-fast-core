@@ -41,6 +41,9 @@ func byteWise(enc Encoding) bool {
 // It returns the extended dst, the source bytes used and the number of
 // byte sequences that were not a character and became U+FFFD.
 func (d *Decoder) Decode(dst, src []byte, final bool) (out []byte, used, invalid int) {
+	if d.enc == UTF16LE || d.enc == UTF16BE {
+		return d.decodeUTF16(dst, src, final)
+	}
 	fast := byteWise(d.enc)
 	s := 0
 	for s < len(src) {
@@ -48,6 +51,53 @@ func (d *Decoder) Decode(dst, src []byte, final bool) (out []byte, used, invalid
 			dst = append(dst, b)
 			s++
 			continue
+		}
+		if !final && d.incomplete(src, s) {
+			break
+		}
+		ch, mark, n, bad := d.st.next(src, s, d.enc)
+		if bad {
+			invalid++
+		}
+		dst = appendRune(dst, ch, mark)
+		s += n
+	}
+	return dst, s, invalid
+}
+
+// decodeUTF16 is Decode for UTF-16: the code units of the Basic
+// Multilingual Plane outside the surrogates, which are nearly all the
+// text there is, are written out in a tight loop; a surrogate, and an odd
+// byte at the end, are decoded as for any encoding. U+FFFD in the input
+// is counted as invalid, as decodeAt counts it.
+func (d *Decoder) decodeUTF16(dst, src []byte, final bool) (out []byte, used, invalid int) {
+	be := d.enc == UTF16BE
+	s := 0
+	for s < len(src) {
+		if s+1 < len(src) {
+			var u uint16
+			if be {
+				u = uint16(src[s])<<8 | uint16(src[s+1])
+			} else {
+				u = uint16(src[s+1])<<8 | uint16(src[s])
+			}
+			switch {
+			case u < 0x80:
+				dst = append(dst, byte(u))
+				s += 2
+				continue
+			case u < 0x800:
+				dst = append(dst, 0xC0|byte(u>>6), 0x80|byte(u)&0x3F)
+				s += 2
+				continue
+			case u < 0xD800 || u >= 0xE000:
+				if u == 0xFFFD {
+					invalid++
+				}
+				dst = append(dst, 0xE0|byte(u>>12), 0x80|byte(u>>6)&0x3F, 0x80|byte(u)&0x3F)
+				s += 2
+				continue
+			}
 		}
 		if !final && d.incomplete(src, s) {
 			break
