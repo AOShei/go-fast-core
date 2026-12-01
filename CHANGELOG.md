@@ -121,6 +121,14 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   cells appended with a tab between, a cell with display reasons inside
   a span opened with them, and `Finish`, which places the display
   reasons as `hidden.Settle` did.
+- **README corrections** (CORE-7, K2): "Deferred: Streaming" no longer
+  names module v0.1.0; the csv and tsv row says `Name` is the file name
+  without its directory and extension, as go-fast-html gives it; no
+  capital after a colon in "Images". The word-processing row said .docx
+  gives the values of drop-down controls as a note; it states the rule
+  instead (a `choices` note after the control's block, its name in
+  `field`), and that go-fast-ooxml does not yet give them and is being
+  changed to.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only
