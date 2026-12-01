@@ -26,6 +26,19 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   go-fast-msbin sorted its slides' shapes by top then left, so a
   presentation could read in one order as .pptx and in another as .ppt.
   The libraries switch to it in their own PRs.
+- **`charset`: the DOS code pages 437 and 850** (`IBM437`, `IBM850`),
+  by `CodePage(437)` and `CodePage(850)`, by a font's OEM character set
+  (`ForCharset(254)`, `ForCharset(255)`, RTF's `\fcharset254` and 255)
+  and by the labels `ibm437`, `cp437`, `437`, `csPC8CodePage437`,
+  `ibm850`, `cp850`, `850`, `csPC850Multilingual` (IANA's names and
+  aliases; the Encoding Standard has neither code page, so no label of
+  its is taken, and like the other labels it does not list, such as
+  `cp932`, they are honoured in an HTML `<meta>` too). go-fast-rtf could
+  not read a file that declares `\ansicpg437` or `\ansicpg850`. The
+  tables are generated (`gen/gen_oem.py`) from the Unicode Consortium's
+  mapping files CP437.TXT and CP850.TXT, checked in under
+  `testdata/mappings`; a test compares every byte of both with them.
+  Code page 1361 (Johab) stays not decoded.
 
 ## v0.1.33 (schema 0.2)
 

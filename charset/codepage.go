@@ -7,11 +7,12 @@ import "strings"
 // page (see go-fast-core/symbol).
 const Symbol = -2
 
-// CodePage returns the encoding of Windows code page cp: 874, 932, 936,
-// 949, 950, 1250 to 1258, 10000 (Mac Roman), 1200 and 1201 (UTF-16),
-// 20866 and 21866 (KOI8), 28591 to 28605 (ISO-8859; 28591 as
-// windows-1252, as for the label), 50220 to 50222 (ISO-2022-JP), 51932
-// (EUC-JP), 54936 (GB18030) and 65001 (UTF-8).
+// CodePage returns the encoding of Windows code page cp: 437 and 850
+// (DOS), 866, 874, 932, 936, 949, 950, 1250 to 1258, 10000 (Mac Roman),
+// 10007 (Mac Cyrillic), 1200 and 1201 (UTF-16), 20866 and 21866 (KOI8),
+// 28591 to 28605 (ISO-8859; 28591 as windows-1252, as for the label),
+// 50220 to 50222 (ISO-2022-JP), 51932 (EUC-JP), 54936 (GB18030) and 65001
+// (UTF-8).
 func CodePage(cp int) (Encoding, bool) {
 	e, ok := codePages[cp]
 	return e, ok
@@ -27,7 +28,7 @@ var codePages = map[int]Encoding{
 	28595: ISO8859_5, 28596: ISO8859_6, 28597: ISO8859_7, 28598: ISO8859_8,
 	28599: Windows1254, 28600: ISO8859_10, 28603: ISO8859_13, 28604: ISO8859_14,
 	28605: ISO8859_15, 50220: ISO2022JP, 50221: ISO2022JP, 50222: ISO2022JP,
-	51932: EUCJP, 54936: GB18030, 65001: UTF8,
+	51932: EUCJP, 54936: GB18030, 65001: UTF8, 437: IBM437, 850: IBM850,
 }
 
 // CodePage returns the Windows code page of e, or 0 for one that has none
@@ -47,8 +48,8 @@ func (e Encoding) CodePage() int {
 // ForCharset returns the code page of a font's character set (a Windows
 // LOGFONT charset, RTF's \fcharsetN, the charset of a Word font table),
 // Symbol for the Symbol character set, or 0 when the character set says
-// nothing more than the document's code page. 437 (OEM United States),
-// 850 (OEM Latin 1) and 1361 (Johab) are not decoded here.
+// nothing more than the document's code page. 1361 (Johab) is not
+// decoded here.
 func ForCharset(charset int) int {
 	switch charset {
 	case 0:
