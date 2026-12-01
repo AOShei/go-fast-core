@@ -129,6 +129,15 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   instead (a `choices` note after the control's block, its name in
   `field`), and that go-fast-ooxml does not yet give them and is being
   changed to.
+- **Tests** (CORE-9): `opc`'s read-ahead (`Spare`, `OpenPart`,
+  `Chunks`, `ScanPart`, `ScanChunks`: the same bytes and tokens read
+  ahead or not, the budget cutting at the same place, the goroutine gone
+  after `Close`; CI runs them with `-race`), `Label` and `CutNames`,
+  `CutTargets`, `Trailing`, `Recovered`, `Budget` and `Restore`; and
+  `symbol`, which had none: every code of the five fonts a character or
+  none, the number each font maps, the characters these fonts are known
+  by (Symbol's alpha and square root, Wingdings' smiling face and check
+  marks), `ByName`, `Code` and `Translate`.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only
