@@ -78,15 +78,6 @@ func TestCloseTwice(t *testing.T) {
 	}
 }
 
-// CutPoint never cuts at a no-break space: "no-break" means that.
-func TestCutPointNoBreak(t *testing.T) {
-	var b Builder
-	b.AppendString("aaaa"+nbsp+"bbbb", Collapse)
-	if at := b.CutPoint(8); at != 8 {
-		t.Errorf("CutPoint(8) = %d, want 8 (not 4, at the no-break space)", at)
-	}
-}
-
 // Closing a span forgotten by Reset does nothing.
 func TestCloseAfterReset(t *testing.T) {
 	var b Builder

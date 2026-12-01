@@ -18,8 +18,133 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   continues over a part boundary and for pieces a caller asks for; the
   `Table` doc no longer asks extractors to split large sheets; the csv
   and json/yaml rows of "How each format maps" describe go-fast-html as
-  it changes. `blocktext.Cut` and `CutPoint` are deprecated, kept until
-  go-fast-xml stops calling them. Documentation and comments only.
+  it changes. `blocktext.Cut` and `CutPoint` were deprecated, and are now
+  removed (below). Documentation and comments only.
+- **`ExtractChild`: the depth limit raises `limit.exceeded`** (severity
+  error), no longer `child.not_extracted` (warning): reaching
+  `Limits.MaxDepth` is a cut like any other, as README "Bounded input"
+  says. The stub keeps the name, media type and size. A caller that
+  filtered on `child.not_extracted` for the depth limit filters on
+  `limit.exceeded`. README "Embedded documents" says so. (CORE-1)
+- **xmlscan: `Stats.Cuts()` and `Stats.CutMessage()`**: the sum of the
+  cuts the scanner's bounds make (`AttrsCut`, `ValuesCut`, `NamesCut`,
+  `BindingsCut`, `EntitiesCut`, `Flattened`) and one message naming each
+  with its number. The README now says a reader reports any of them that
+  is not zero with `limit.exceeded` (error): go-fast-odf read none of the
+  counters and go-fast-ooxml only two, so attributes past the 1,024th on
+  one tag were dropped without a warning. The libraries report them in
+  their own PRs. (CORE-5)
+- **One wording for budgets and active content** (T2):
+  `TextLimitMessage(what)` and `DecodeLimitMessage(what)` word
+  `limit.exceeded` for the text budget and the decode budget ("the limit
+  on text (Limits.MaxTextBytes) was reached; the sheet is cut off
+  there"), and `ActiveContentMessage(items []Active)`, with `Active{N
+  int; One, Many string; Stored bool}`, words `input.active_content` as
+  `UnreadContentMessage` words its code, saying which kinds were read as
+  text into the stored part and ending "none of it is run". The
+  libraries worded the budgets eight ways ("text limit reached", "the
+  decompressed size limit was reached", "the text budget
+  (Limits.MaxTextBytes) was spent", "the limit on text of N bytes") and
+  active content as many; go-fast-pdf said scripts were "not read" when
+  they are stored (CORE-4, PDF-12). The libraries switch in their own PRs.
+- **Package `oleobject`** (T3): what an embedded OLE object holds,
+  moved from go-fast-msbin's internal/embed, the only library that
+  unwrapped objects. `Inspect` says what a storage (or a compound file at
+  its root, as an oleObject*.bin part is) holds and how to name it;
+  `Object.Read` gives the file: a packaged file with its own name
+  (`Unpackage`), a `Package` or `CONTENTS` stream, or a compound document
+  written out on its own (Word, Excel and PowerPoint documents named
+  with their extension and media type). An `Equation Native` stream is
+  an equation (`ErrEquation`), to count in `input.unread_content`, not a
+  child; `EquationClass` names equation classes of OLE1 objects, which
+  `OLE1` reads (RTF's `\objdata`). Fuzzed (`FuzzObject`). go-fast-ooxml,
+  go-fast-odf and go-fast-rtf handed the compound file on, which no
+  extractor reads: 73 objects in 5,682 bench documents came out
+  `child.unsupported` (CORE-6). The libraries use it in their own PRs.
+- **`KindOfStyle(name)`** (T4): one table of the paragraph style names
+  that declare a kind, for go-fast-ooxml, go-fast-msbin, go-fast-odf and
+  go-fast-rtf: Title (heading 1, `Attrs["style"]` `title`), Subtitle
+  (heading 2, `subtitle`), Heading 1 to 10, Quote, Intense Quote,
+  Quotations and Block Text (`quote`), Preformatted Text, HTML
+  Preformatted, Plain Text, Source Code, Code and Macro Text (`code`),
+  Horizontal Line (thematic break); LibreOffice's escaped names
+  (`Preformatted_20_Text`) read the same. `AttrStyle`, `StyleTitle` and
+  `StyleSubtitle` name the attribute go-fast-ooxml and go-fast-msbin
+  already wrote. The table is theirs (`classify`), with LibreOffice's
+  Heading 10 and Horizontal Line added; go-fast-odf and go-fast-rtf
+  mapped none (rtf: Title in 408 of 1,246 Common Crawl files). README
+  says so. The libraries switch in their own PRs.
+- **Stored kinds** (T10): `custom_property`, with its name in
+  `Attrs["name"]`, is how every library gives a property the author or
+  a program defined (Office custom properties, OpenDocument user-defined
+  metadata, RTF `\userprops`, a PDF's own document information keys):
+  go-fast-pdf gave them as `document_variable` and go-fast-ooxml in
+  `Metadata.Extra`. **`StoredGenerator` is removed**: the program that
+  wrote the file is metadata (`Metadata.Application`) only, and
+  `Validate` rejects `generator` as a stored kind; only go-fast-rtf wrote
+  it (its `\generator`, also given as metadata), and it re-exports the
+  constant, which go-fast-email's command test uses. New
+  **`StoredStructuredData` (`structured_data`)**: data a page carries for
+  programs and does not show, a JSON-LD script or microdata items, which
+  go-fast-html stored as `macro`. README and constants.
+- **`blocktext.Cut` and `CutPoint` are removed** (CORE-2), with the
+  `Builder.cut` field, the path of `align` only they used, their tests
+  and the wording of the README and comments: go-fast is not a text splitter,
+  no block is cut by size, and no library calls them since go-fast-xml
+  stopped (f6ee302). `FuzzPairs` now compares `Append` and `AppendClean`
+  only (its arguments are the two seeds).
+- **`Validate` rejects a `Continued` block that follows a block of its
+  kind in its own part** (CORE-3): nothing is split by size, so a block
+  only continues one of the part before. The audit's corpus run (17,308
+  documents, every library) found none. The test of continued tables
+  now puts each piece in a part of its own.
+- **Unused exports removed** (CORE-10; Andrew, 2026-12-01), each
+  checked with `git grep` over every repository's main, tests and
+  commands included:
+  - `AppendLigatures` (use `ExpandLigatures`), `label.Alpha`,
+    `entity.Len`: removed.
+  - `ExtendLastSpan` and `rfc822.DetectCharset`: unexported; `AppendSpan`
+    and `rfc822.DecodeCharset` call them.
+  - `inflate.Gzip`: removed; `NewGzipReader` reads `.gz` files. The
+    tests keep it as their model of the reader (`gunzip`), still checked
+    against compress/gzip by `FuzzGzip`.
+  - Kept: `rfc822.KnownCharset` (go-fast-email's tests call it),
+    `cfb.Write` (go-fast-pdf's XPS tests build files with it) and
+    `charset.FromBOM`, which names one of the four values of
+    `Result.From` (`FromTransport` and `FromMeta` are not called outside
+    core either; removing one name of the set would leave a value
+    without a name).
+- **Package `hidden` is removed** (CORE-10): `blocktext` places display
+  reasons itself (the code of `hidden.Settle`, now inside `blocktext`).
+  Its one caller, go-fast-ooxml's flattened tables (`internal/wml/body.go`),
+  builds each row with a `blocktext.Builder` in `Keep` mode instead: the
+  cells appended with a tab between, a cell with display reasons inside
+  a span opened with them, and `Finish`, which places the display
+  reasons as `hidden.Settle` did.
+- **README corrections** (CORE-7, K2): "Deferred: Streaming" no longer
+  names module v0.1.0; the csv and tsv row says `Name` is the file name
+  without its directory and extension, as go-fast-html gives it; no
+  capital after a colon in "Images". The word-processing row said .docx
+  gives the values of drop-down controls as a note; it states the rule
+  instead (a `choices` note after the control's block, its name in
+  `field`), and that go-fast-ooxml does not yet give them and is being
+  changed to.
+- **Tests** (CORE-9): `opc`'s read-ahead (`Spare`, `OpenPart`,
+  `Chunks`, `ScanPart`, `ScanChunks`: the same bytes and tokens read
+  ahead or not, the budget cutting at the same place, the goroutine gone
+  after `Close`; CI runs them with `-race`), `Label` and `CutNames`,
+  `CutTargets`, `Trailing`, `Recovered`, `Budget` and `Restore`; and
+  `symbol`, which had none: every code of the five fonts a character or
+  none, the number each font maps, the characters these fonts are known
+  by (Symbol's alpha and square root, Wingdings' smiling face and check
+  marks), `ByName`, `Code` and `Translate`.
+- **README, Warnings:** a shared code is raised once per part or per
+  document, with a count, one message naming every kind it counts
+  (go-fast-xml raised `input.external_reference` once per kind); only
+  `limit.exceeded` is raised once per bound reached (X2). `part.no_text`
+  is info, as five of the eight libraries gave it (nothing is missing
+  from the output); go-fast-html, go-fast-xml and go-fast-odf gave
+  warning (E6). Content left out of the output is never `info` (E6).
 
 ## v0.1.34 (schema 0.2)
 

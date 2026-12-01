@@ -50,7 +50,7 @@ func TestGzipHeaders(t *testing.T) {
 	data := []byte("the text of the member, the text of the member")
 	for flags := byte(0); flags < 32; flags++ {
 		src := gzipWithHeader(flags, data)
-		got, err := Gzip(nil, src, 1<<20)
+		got, err := gunzip(nil, src, 1<<20)
 		if err != nil || !bytes.Equal(got, data) {
 			t.Fatalf("flags %05b: %q, %v", flags, got, err)
 		}
@@ -60,13 +60,13 @@ func TestGzipHeaders(t *testing.T) {
 	}
 	bad := gzipWithHeader(gzipHCRC, data)
 	bad[10]++ // the header CRC
-	if _, err := Gzip(nil, bad, 1<<20); !errors.Is(err, ErrHeader) {
+	if _, err := gunzip(nil, bad, 1<<20); !errors.Is(err, ErrHeader) {
 		t.Errorf("a wrong header CRC: %v", err)
 	}
 	same(t, gzipFormat, bad, 1<<20, nil)
 	for _, h := range [][]byte{{0x1f, 0x8c, 8}, {0x1e}, {0x1f, 0x8b, 7, 0, 0, 0, 0, 0, 0, 0}} {
 		src := append(h, rawDeflate(data)...)
-		if _, err := Gzip(nil, src, 1<<20); !errors.Is(err, ErrHeader) {
+		if _, err := gunzip(nil, src, 1<<20); !errors.Is(err, ErrHeader) {
 			t.Errorf("%x: %v", h, err)
 		}
 		same(t, gzipFormat, src, 1<<20, nil)
@@ -77,7 +77,7 @@ func TestGzipHeaders(t *testing.T) {
 func TestGzipMembers(t *testing.T) {
 	one := gzipWithHeader(0, []byte("first member "))
 	two := gzipWithHeader(gzipName, []byte("second member"))
-	got, err := Gzip([]byte("before "), append(append([]byte(nil), one...), two...), 1<<20)
+	got, err := gunzip([]byte("before "), append(append([]byte(nil), one...), two...), 1<<20)
 	if err != nil || string(got) != "before first member second member" {
 		t.Fatalf("%q, %v", got, err)
 	}
@@ -96,7 +96,7 @@ func TestGzipMembers(t *testing.T) {
 	// A match in the second member cannot reach into the first: "a", then
 	// three bytes from two back.
 	src := append(gzipWithHeader(0, []byte("abcabc")), gzipMember([]byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3}, []byte{0x4b, 0x04, 0x12, 0x00}, []byte("aaaa"))...)
-	got, err = Gzip(nil, src, 1<<20)
+	got, err = gunzip(nil, src, 1<<20)
 	if !errors.Is(err, ErrCorrupt) || string(got) != "abcabca" {
 		t.Errorf("a match into the member before: %q, %v", got, err)
 	}
@@ -109,7 +109,7 @@ func TestGzipChecksum(t *testing.T) {
 	for _, at := range []int{len(src) - 8, len(src) - 1} {
 		bad := append([]byte(nil), src...)
 		bad[at] ^= 1
-		got, err := Gzip(nil, bad, 1<<20)
+		got, err := gunzip(nil, bad, 1<<20)
 		if !errors.Is(err, ErrChecksum) || string(got) != "checked text" {
 			t.Errorf("byte %d of %d changed: %q, %v", at, len(src), got, err)
 		}

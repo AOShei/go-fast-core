@@ -11,7 +11,7 @@ import (
 // with Gzip: the same bytes and the same error.
 func sameAsGzip(t testing.TB, g *GzipReader, src []byte, limit int64, sizes []int) {
 	t.Helper()
-	want, wantErr := Gzip(nil, src, limit)
+	want, wantErr := gunzip(nil, src, limit)
 	g.Reset(src, limit)
 	var got []byte
 	var err error

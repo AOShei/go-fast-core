@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strconv"
 )
 
 // Extractor turns one or more input formats into the shared document
@@ -241,8 +242,10 @@ func ResolveLimit(v, def int64) int64 {
 // The returned document has no parts and a single warning when the child
 // was not extracted. The warning code says why:
 //
-//	WarnChildNotExtracted  no ChildFunc was supplied, the depth limit was reached, or r is nil
-//	                       (the extractor has nothing to hand over, as when a limit stopped it)
+//	WarnLimitExceeded      the depth limit (Limits.MaxDepth) was reached: severity error, as for
+//	                       every cut a limit makes
+//	WarnChildNotExtracted  no ChildFunc was supplied, or r is nil (the extractor has nothing
+//	                       to hand over, as when a limit stopped it)
 //	WarnChildUnsupported   the ChildFunc returned ErrUnsupported
 //	WarnChildEncrypted     the ChildFunc returned ErrPasswordRequired, ErrWrongPassword or ErrKeyRequired
 //	WarnChildFailed        the ChildFunc returned any other error
@@ -258,8 +261,9 @@ func (o *Options) ExtractChild(ctx context.Context, name, mime string, r io.Read
 	if o == nil || o.Child == nil {
 		return stub(SeverityInfo, WarnChildNotExtracted, "no child extractor supplied")
 	}
-	if int64(o.Depth) >= ResolveLimit(int64(o.Limits.MaxDepth), DefaultMaxDepth) {
-		return stub(SeverityWarning, WarnChildNotExtracted, "depth limit reached")
+	if limit := ResolveLimit(int64(o.Limits.MaxDepth), DefaultMaxDepth); int64(o.Depth) >= limit {
+		return stub(SeverityError, WarnLimitExceeded,
+			"the limit on how deep embedded documents go (Limits.MaxDepth, "+strconv.FormatInt(limit, 10)+") was reached; this document was not read")
 	}
 	if r == nil {
 		// Listed only: the extractor has no content to hand over, as

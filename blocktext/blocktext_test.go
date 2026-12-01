@@ -160,7 +160,7 @@ func TestSpanAcrossBlocks(t *testing.T) {
 	}
 }
 
-// Display reasons are placed as hidden.Settle places them: one that
+// Display reasons are placed as settle places them: one that
 // covers the text is the block's.
 func TestDisplay(t *testing.T) {
 	var b Builder
@@ -500,19 +500,5 @@ func TestSpanUnicodeSpace(t *testing.T) {
 		if text != c.text || !reflect.DeepEqual(spans, c.spans) {
 			t.Errorf("%s: %q %+v, want %q %+v", c.name, text, spans, c.text, c.spans)
 		}
-	}
-	// A span across a cut, with a no-break space after the cut, starts at
-	// the next block's first letter.
-	var b Builder
-	h := b.Open(bold)
-	b.AppendString("ab "+nbsp+"cd", Collapse)
-	b.Close(h)
-	_, spans, _, took := b.Cut(2)
-	if want := []gofastcore.Span{span(0, 2, bold)}; !reflect.DeepEqual(spans, want) {
-		t.Errorf("cut: spans %+v, want %+v", spans, want)
-	}
-	text, spans, _ := b.Finish()
-	if want := []gofastcore.Span{span(0, 2, bold)}; text != "cd" || !reflect.DeepEqual(spans, want) || took != 5 {
-		t.Errorf("after the cut: %q %+v took %d, want %q %+v took 5", text, spans, took, "cd", want)
 	}
 }

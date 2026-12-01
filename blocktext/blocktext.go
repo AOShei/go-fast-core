@@ -32,16 +32,14 @@ import (
 	"unsafe"
 
 	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/charset"
 	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/hidden"
 )
 
 // Mode says how the white space of a piece of text is read: space, tab,
 // and the line ends (line feed, carriage return, form feed, line
 // tabulation, next line, line and paragraph separators). A no-break
 // space, and the other spaces unicode.IsSpace knows beyond these, are
-// text in every mode: never collapsed, held back or cut at. They are
+// text in every mode: never collapsed or held back. They are
 // white space only at the ends of a block and of a span with no display
 // reason, which are trimmed of them.
 type Mode uint8
@@ -84,7 +82,6 @@ type Builder struct {
 	// changes.
 	open  []openSpan
 	spans []gofastcore.Span
-	cut   []gofastcore.Span // the spans of a block Cut gives, before Settle
 	// lastDisplay is the number of spans up to the last span with display
 	// reasons recorded: release, which keeps such spans true when they
 	// end in the white space held back (see record), looks no further.
@@ -96,7 +93,7 @@ type Builder struct {
 	// of this builder at the first write after one opens in a block
 	// (shadowing; see following). A block without one pays one test of
 	// watch per write, and its hot functions stay small enough to inline
-	// (CI checks it). Finish and Cut compare the two texts (align): the
+	// (CI checks it). Finish compares the two texts (align): the
 	// white space that is in this text but not in the shown one, as
 	// collapsing joins the white space either side of a passage taken
 	// out, is the passage's.
@@ -173,10 +170,9 @@ func (b *Builder) Len() int { return len(b.buf) + len(b.pend) }
 // the white space held back, which is written before it, or at 0 at the
 // start of the block, where that white space is dropped (unless
 // KeepIndent). It is for a reader that must know, before it writes a
-// word, where the word will be (go-fast-xml cuts a long text where a word
-// starts, with Cut); white space appended first would come before the
-// letter and move it. Like any position in Text(), it stays true as text
-// is added, until Cut moves it back or Finish ends the block.
+// word, where the word will be; white space appended first would come
+// before the letter and move it. Like any position in Text(), it stays
+// true as text is added, until Finish ends the block.
 func (b *Builder) Pos() int {
 	if len(b.buf) == 0 && !b.KeepIndent {
 		return 0
@@ -190,8 +186,7 @@ func (b *Builder) Empty() bool { return len(b.buf) == 0 }
 
 // Text returns the text written so far, without the white space held
 // back. It is the builder's: it is good until the next call. A position
-// in it stays true as text is added, until Cut moves it back or Finish
-// ends the block.
+// in it stays true as text is added, until Finish ends the block.
 func (b *Builder) Text() []byte { return b.buf }
 
 // Open opens a span with s's style, link and display reasons, starting
@@ -230,13 +225,13 @@ func (b *Builder) Open(s gofastcore.Span) Span {
 // ends at 0); white space held back when it opens is not (see Open).
 // Where collapsing joins white space inside the span with white space
 // outside it, or joins the white space either side of it, what the
-// span covers is settled by Finish and Cut (see align), so that taking
+// span covers is settled by Finish (see align), so that taking
 // the span out of the text gives the text built without its content:
 // the text the file shows. Such a span joins the one before it only if
 // they touch: white space between them is shown.
 //
 // The style and link of a span with display reasons follow the first
-// rule: hidden.Settle (from Finish and Cut) gives them a span of their
+// rule: settle (from Finish) gives them a span of their
 // own when the two ranges differ.
 //
 // A span closed, or forgotten by Reset, is not closed again: Close does
@@ -293,8 +288,8 @@ func (b *Builder) record(spans []gofastcore.Span, start, end int, s *gofastcore.
 
 // release ends the spans with display reasons recorded past the text
 // written, in the white space held back, at limit at the most, as that
-// white space is cut to limit. A span left empty stays until Finish or
-// Cut, for white space its content made the text take (see align). The
+// white space is cut to limit. A span left empty stays until Finish,
+// for white space its content made the text take (see align). The
 // spans ending past the text are the last with display reasons recorded
 // (release starts at lastDisplay), and their ends are in the order
 // recorded, as each ends at the white space held back when it closed.
@@ -332,7 +327,7 @@ func edgeSpace(c byte) bool { return c >= utf8.RuneSelf || asciiSpace[c] }
 
 // white reports whether c is white space as the builder writes it: a
 // space, a tab (kept by Keep) or a line feed. It decides what is held
-// back, collapsed and cut at; a no-break space is not white here, as it
+// back and collapsed; a no-break space is not white here, as it
 // is text that must not be collapsed or broken. A block's ends, and the
 // ends of a span with no display reason, are trimmed of all white space
 // (edges, unicode.IsSpace).
@@ -791,12 +786,10 @@ func spaceLen(t []byte, i int) int {
 // in its place is shown instead: a space shown that joined white space
 // of another kind in a span (a line feed or a tab the file hides) gives
 // that line feed or tab. If the texts differ in a letter, which the
-// builders do not do, nothing changes and align returns -1.
+// builders do not do, nothing changes and align returns false.
 //
-// The spans still open are settled too when opens is set (Cut); Finish
-// has recorded them. It returns where s is at byte at of the text, for
-// Cut.
-func (b *Builder) align(s []byte, at int, opens bool) int {
+// Finish has recorded the spans still open before it calls align.
+func (b *Builder) align(s []byte) bool {
 	n := len(b.buf)
 	if cap(b.mark) < 2*n {
 		b.mark = make([]bool, 2*n)
@@ -810,18 +803,12 @@ func (b *Builder) align(s []byte, at int, opens bool) int {
 			b.ranges = append(b.ranges, [2]int{sp.Start, min(sp.End, n)})
 		}
 	}
-	for _, o := range b.open {
-		if opens && o.live && o.span.Display != 0 && o.start < n {
-			b.ranges = append(b.ranges, [2]int{o.start, n})
-		}
-	}
 	slices.SortFunc(b.ranges, func(x, y [2]int) int { return x[0] - y[0] })
 	for _, r := range b.ranges {
 		for k := r[0]; k < r[1]; k++ {
 			mark[k] = true
 		}
 	}
-	sAt := -1
 	var cand []int
 	next := 0 // the first range not in a stretch before
 	i, j := 0, 0
@@ -848,28 +835,14 @@ func (b *Builder) align(s []byte, at int, opens bool) int {
 			}
 		}
 		b.match(s[j:t], cand, mark, seen, ranges)
-		if at >= i && at <= g && sAt < 0 {
-			sAt = j
-			for k := i; k < at; k++ {
-				if seen[k] {
-					sAt++
-				}
-			}
-			if at == g {
-				sAt = t
-			}
-		}
 		if g == n {
 			break
 		}
 		if t == len(s) || b.buf[g] != s[t] {
-			return -1
+			return false
 		}
 		seen[g] = true
 		i, j = g+1, t+1
-	}
-	if sAt < 0 {
-		sAt = len(s)
 	}
 	// The spans end before what is shown, and start after it; a span
 	// with white space shown inside is two.
@@ -893,23 +866,6 @@ func (b *Builder) align(s []byte, at int, opens bool) int {
 			}
 		}
 	}
-	for k := range b.open {
-		o := &b.open[k]
-		if !opens || !o.live || o.span.Display == 0 {
-			continue
-		}
-		for p := o.start; p < n; p++ {
-			if !seen[p] {
-				continue
-			}
-			if p > o.start {
-				part := o.span
-				part.Start, part.End = o.start, p
-				b.spans = append(b.spans, part)
-			}
-			o.start = p + 1
-		}
-	}
 	// White space outside the spans that is not shown goes to them.
 	for k := 0; k < n; k++ {
 		if mark[k] || seen[k] {
@@ -922,7 +878,7 @@ func (b *Builder) align(s []byte, at int, opens bool) int {
 		b.give(k, q)
 		k = q
 	}
-	return sAt
+	return true
 }
 
 // match marks in seen the white space of the text, at the positions
@@ -1219,177 +1175,12 @@ func (b *Builder) give(p, q int) {
 	}
 }
 
-// CutPoint returns where to cut the text written (Text) so that the block
-// before the cut holds no more than limit bytes: at the last space, tab
-// or line feed past the first half of limit (never at a no-break space),
-// else, for a word longer than that, at
-// the last character boundary at or before limit (at least one
-// character). When the text is no longer than limit, it is its length.
-//
-// Deprecated: go-fast is not a text splitter (README, Series conventions):
-// no block is cut by size. Kept until go-fast-xml no longer calls it, then
-// removed; no other library may use it.
-func (b *Builder) CutPoint(limit int) int {
-	if len(b.buf) <= limit {
-		return len(b.buf)
-	}
-	for i := max(limit, 0); i > limit/2; i-- {
-		if white(b.buf[i]) {
-			return i
-		}
-	}
-	if n := len(charset.CutUTF8(b.buf, limit)); n > 0 {
-		return n
-	}
-	_, n := utf8.DecodeRune(b.buf)
-	return n
-}
-
-// Cut ends a block at byte at of the text written (Text), for a block too
-// long to be one block: the text before at is a block, given as Finish
-// gives one, and the text from at on stays, the start of the next block.
-// White space at the cut is trimmed from both, but as KeepTrailing and
-// KeepIndent say. A span across the cut is in both blocks, and the spans
-// still open stay open. at must be on a character boundary.
-//
-// took is how many bytes of the text the block took: at, and the white
-// space after it that the next block does not start with. A position in
-// the text that the reader holds moves back by took.
-//
-// To cut where a word starts, at a position pos the reader holds (the
-// source offset of the word is known there): when the text's last white
-// space is at pos-1, Cut(pos-1) keeps the word whole for the next block,
-// and took is pos.
-//
-// Deprecated: see CutPoint. Kept until go-fast-xml no longer calls it.
-func (b *Builder) Cut(at int) (text string, spans []gofastcore.Span, display gofastcore.Display, took int) {
-	at = min(max(at, 0), len(b.buf))
-	took = at
-	for !b.KeepIndent && took < len(b.buf) {
-		r, n := utf8.DecodeRune(b.buf[took:])
-		if !unicode.IsSpace(r) {
-			break
-		}
-		took += n
-	}
-	// The text shown is cut where this one is, at took.
-	shownTook := -1
-	if b.shadowing {
-		if shownTook = b.align(b.shown.buf, took, true); shownTook < 0 {
-			b.shadow() // the texts differ (see align): start again from here
-		}
-	}
-	// The spans of the block end at its last text before the cut: with
-	// KeepTrailing the white space there is the block's, not theirs.
-	end := at
-	for end > 0 && white(b.buf[end-1]) {
-		end--
-	}
-	// A span with display reasons covers the white space it was given
-	// (see Close), to the cut.
-	b.cut = b.cut[:0]
-	for _, sp := range b.spans {
-		e := end
-		if sp.Display != 0 {
-			e = at
-		}
-		if sp.Start < e {
-			sp.End = min(sp.End, e)
-			if sp.Display == 0 {
-				sp.Start, sp.End = b.edges(sp.Start, sp.End)
-			}
-			if sp.Start < sp.End {
-				b.cut = append(b.cut, sp)
-			}
-		}
-	}
-	for i := range b.open {
-		if o := &b.open[i]; o.live {
-			e := end
-			if o.span.Display != 0 {
-				e = at
-			}
-			b.cut = b.record(b.cut, o.start, e, &o.span)
-		}
-	}
-	to := at
-	for !b.KeepTrailing && to > 0 {
-		r, n := utf8.DecodeLastRune(b.buf[:to])
-		if !unicode.IsSpace(r) {
-			break
-		}
-		to -= n
-	}
-	from := 0
-	for !b.KeepIndent && from < to {
-		r, n := utf8.DecodeRune(b.buf[from:to])
-		if !unicode.IsSpace(r) {
-			break
-		}
-		from += n
-	}
-	text = string(b.buf[from:to])
-	if b.shadowing {
-		b.cut = join(b.cut)
-	}
-	spans, display = hidden.Settle(b.cut, from, to, b.buf)
-	b.buf = b.buf[:copy(b.buf, b.buf[took:])]
-	if shownTook >= 0 {
-		sh := b.shown
-		k := shownTook
-		for !b.KeepIndent && k < len(sh.buf) {
-			r, n := utf8.DecodeRune(sh.buf[k:])
-			if !unicode.IsSpace(r) {
-				break
-			}
-			k += n
-		}
-		sh.buf = sh.buf[:copy(sh.buf, sh.buf[k:])]
-	}
-	rest := b.spans[:0]
-	for _, sp := range b.spans {
-		if sp.End > took {
-			// A span across the cut starts at the next block's first
-			// text: with KeepIndent the white space before it is the
-			// block's, not the span's, unless it has display reasons.
-			sp.Start, sp.End = max(sp.Start-took, 0), sp.End-took
-			if sp.Display == 0 {
-				sp.Start, sp.End = b.edges(sp.Start, sp.End)
-			}
-			if sp.Start < sp.End {
-				rest = append(rest, sp)
-			}
-		}
-	}
-	b.spans = rest
-	b.lastDisplay = 0
-	for k := len(rest) - 1; k >= 0; k-- {
-		if rest[k].Display != 0 {
-			b.lastDisplay = k + 1
-			break
-		}
-	}
-	for i := range b.open {
-		b.open[i].start = max(b.open[i].start-took, 0)
-	}
-	// What is left is the start of a block when no text is: the white
-	// space held back is dropped there (see write), and what starts or
-	// ends in it starts or ends at 0.
-	if len(b.buf) == 0 && !b.KeepIndent {
-		for i := range b.open {
-			b.open[i].start = 0
-		}
-		b.release(0)
-	}
-	return text, spans, display, took
-}
-
 // Finish ends the block. It returns the text, trimmed of white space at
 // both ends (but as KeepIndent and KeepTrailing say), its spans and its
 // display reasons. Spans still open give the block the part of their text read
 // so far and stay open, from the start of the next block (an element
 // that a block boundary falls inside). The reasons are placed by
-// hidden.Settle: one that covers all the text is the block's, the others
+// settle: one that covers all the text is the block's, the others
 // stay on their spans, and display is every reason the block has.
 // The spans are a new slice each time, the caller's to keep.
 func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofastcore.Display) {
@@ -1413,7 +1204,7 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 		if b.KeepTrailing && len(sh.pend) > 0 && (len(sh.buf) > 0 || b.KeepIndent) {
 			sh.buf = append(sh.buf, sh.pend...)
 		}
-		if b.align(sh.buf, len(b.buf), false) >= 0 {
+		if b.align(sh.buf) {
 			b.ends()
 		}
 	}
@@ -1438,7 +1229,7 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 	if b.shadowing {
 		recorded = join(recorded)
 	}
-	spans, display = hidden.Settle(recorded, from, to, b.buf)
+	spans, display = settle(recorded, from, to, b.buf)
 	b.buf, b.pend, b.spans, b.lastDisplay = b.buf[:0], b.pend[:0], b.spans[:0], 0
 	// A span with display reasons still open hides the next block from
 	// its start: the text shown starts again with the next write (see

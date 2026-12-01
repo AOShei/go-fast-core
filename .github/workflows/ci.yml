@@ -110,6 +110,7 @@ jobs:
           - ./blocktext FuzzPairs
           - ./blocktext FuzzShown
           - ./fieldcode FuzzType
+          - ./oleobject FuzzObject
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -8,8 +8,12 @@ import (
 
 // A GzipReader decompresses a gzip stream held in memory (RFC 1952) a
 // piece at a time, as a Reader does a raw one: for a file too large to
-// hold decompressed, such as a .tar.gz. It gives the bytes Gzip gives and
-// then the error Gzip would return, or io.EOF where Gzip returns none.
+// hold decompressed, such as a .tar.gz. It reads one member after
+// another until src ends, as compress/gzip does, each a deflate stream of
+// its own, and checks each one's CRC-32 and size; bytes after a member
+// that do not begin another give ErrHeader, and so does a name or comment
+// in a header longer than compress/gzip reads (511 bytes). It gives the
+// bytes decompressed and then the error, or io.EOF at the end.
 // Reset readies it for another stream. A GzipReader is for one goroutine
 // at a time.
 type GzipReader struct {
@@ -25,7 +29,7 @@ type GzipReader struct {
 }
 
 // NewGzipReader returns a GzipReader of the gzip stream src. limit bounds
-// the output, as for Gzip.
+// the output of all its members together, as for Zlib.
 func NewGzipReader(src []byte, limit int64) *GzipReader {
 	g := &GzipReader{z: NewRawReader(nil, 0)}
 	g.Reset(src, limit)

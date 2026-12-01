@@ -9,7 +9,8 @@ func TestTable(t *testing.T) {
 	// The standard has 2231 entries: 2125 with ";" and 106 legacy. The
 	// table was compared entry by entry with the WHATWG table (Python's
 	// html.entities.html5).
-	if n := Len(); n != 2125+106 {
+	once.Do(load)
+	if n := len(names); n != 2125+106 {
 		t.Errorf("table has %d entries, want 2231", n)
 	}
 	legacy := 0

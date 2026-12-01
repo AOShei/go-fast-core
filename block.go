@@ -68,7 +68,8 @@ type Block struct {
 	// the second half of a paragraph split by a page break, a table that
 	// goes on over the next page, or a piece a caller asked for (a sheet
 	// read in bands of rows). Nothing is split by size: go-fast is not a
-	// chunker (README, Series conventions). A continued table has the
+	// chunker (README, Series conventions), so a block never continues one
+	// of its own part, which Validate checks. A continued table has the
 	// columns of the table it continues; its HeaderRows count only header
 	// rows it repeats.
 	// Optional: an extractor that cannot tell leaves it false.
@@ -212,13 +213,17 @@ const (
 	// StoredStylesheet: the text of a style sheet (an HTML <style>
 	// element).
 	StoredStylesheet = "stylesheet"
-	// StoredGenerator: the name of the program that wrote the file, where
-	// the file records it as data (RTF \generator).
-	StoredGenerator = "generator"
 	// StoredCustomProperty: a property of the document that its author or
-	// a program defined, with its name in Attrs[AttrName] (RTF
-	// \userprops).
+	// a program defined, with its name in Attrs[AttrName]: Office's custom
+	// properties, OpenDocument's user-defined metadata, RTF \userprops,
+	// the keys of a PDF's document information the standard does not
+	// define. Every library gives them so, not in Metadata.Extra and not
+	// as StoredDocumentVariable (Word's document variables, which fields
+	// and macros use).
 	StoredCustomProperty = "custom_property"
+	// StoredStructuredData: data a page carries for programs and does
+	// not show: a JSON-LD script, the items of microdata or RDFa.
+	StoredStructuredData = "structured_data"
 	// StoredShapeData: the data a shape of a drawing carries and does not
 	// draw (Visio's shape data, a row per label), a table after the
 	// shape's own text in its page.
@@ -232,7 +237,7 @@ const (
 var storedKindNames = []string{
 	StoredPivotCache, StoredDefinedName, StoredDocumentVariable, StoredCustomXML,
 	StoredFieldCode, StoredMacro, StoredMarkupComment, StoredFormField, StoredAfterEnd,
-	StoredManifestItem, StoredStylesheet, StoredGenerator, StoredCustomProperty,
+	StoredManifestItem, StoredStylesheet, StoredCustomProperty, StoredStructuredData,
 	StoredShapeData, StoredLinkedData,
 }
 

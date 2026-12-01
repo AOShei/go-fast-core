@@ -1,4 +1,4 @@
-package hidden
+package blocktext
 
 import (
 	"reflect"
@@ -6,8 +6,6 @@ import (
 
 	"github.com/AOShei/go-fast-core"
 )
-
-var nbsp = string(rune(0xA0))
 
 func TestSettle(t *testing.T) {
 	h := gofastcore.DisplayHidden
@@ -46,7 +44,7 @@ func TestSettle(t *testing.T) {
 		{"hidden and bold, no white space", "abc", []gofastcore.Span{sp(1, 2, h, gofastcore.StyleBold)},
 			[]gofastcore.Span{sp(1, 2, h, gofastcore.StyleBold)}, h},
 	} {
-		got, display := Settle(c.in, 0, len(c.text), []byte(c.text))
+		got, display := settle(c.in, 0, len(c.text), []byte(c.text))
 		if !reflect.DeepEqual(got, c.want) || display != c.display {
 			t.Errorf("%s: %+v %v, want %+v %v", c.name, got, display, c.want, c.display)
 		}
