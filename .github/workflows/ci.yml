@@ -109,6 +109,7 @@ jobs:
           - ./blocktext FuzzBuilder
           - ./blocktext FuzzPairs
           - ./blocktext FuzzShown
+          - ./fieldcode FuzzType
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

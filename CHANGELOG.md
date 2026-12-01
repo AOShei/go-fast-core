@@ -4,6 +4,21 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## Unreleased
 
+- **Package `fieldcode`:** the type of a Word field from its instruction
+  (`Type`), and whether the field refers outside the document or asks
+  another program for data (`KindOf`; `KindOfNumber` for the type number
+  a .doc file stores, which does not depend on the language of the
+  instruction: a French Word's `INCLUREIMAGE` is stored as 0x43,
+  INCLUDEPICTURE). go-fast-msbin, go-fast-ooxml and go-fast-rtf each
+  read field instructions their own way and differed on a first word
+  run into a quote and on nested fields; they read them here. Fuzzed
+  (`FuzzType`).
+- **README, `input.external_reference`:** the number in the message is
+  of places that refer outside, the same address used twice counting
+  twice. go-fast-msbin and go-fast-rtf counted so; go-fast-ooxml
+  counted relationships, and changes. Agreed by Andrew. Documentation
+  only.
+
 - **Extractor rule 8 in the README:** the text of a block made of
   paragraphs (a note, a comment, a cell) is those paragraphs and their
   tables. Text a tracked change removed, field codes, comments, notes
