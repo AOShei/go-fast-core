@@ -65,10 +65,12 @@ type Block struct {
 
 	// Continued marks a block that continues the nearest block of the
 	// same kind before it: the last one of the preceding part, as with
-	// the second half of a paragraph split by a page break, or the one
-	// before it in the same part, as with a table too long for one block
-	// and split by rows. A continued table has the columns of the table
-	// it continues; its HeaderRows count only header rows it repeats.
+	// the second half of a paragraph split by a page break, a table that
+	// goes on over the next page, or a piece a caller asked for (a sheet
+	// read in bands of rows). Nothing is split by size: go-fast is not a
+	// chunker (README, Series conventions). A continued table has the
+	// columns of the table it continues; its HeaderRows count only header
+	// rows it repeats.
 	// Optional: an extractor that cannot tell leaves it false.
 	Continued bool `json:"continued,omitempty"`
 
@@ -365,8 +367,9 @@ type Span struct {
 // of columns; a merged region stores its text in its top-left cell, leaves
 // the other covered cells empty, and is listed in Merges.
 //
-// Extractors should split very large sheets into several table blocks
-// (each with its own Loc.Range) rather than emit one giant table.
+// A table is one block however large: it is never split by size or count
+// (README, Series conventions). Its place in the source is Loc.Range or
+// Loc.Offset, and each row's in RowLocs where the format has them.
 type Table struct {
 	// HeaderRows is the number of leading rows that are column headers.
 	// It may be every row, where the file declares a table's only rows
