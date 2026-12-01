@@ -19,6 +19,13 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   here as unit tests (ooxml's list labels and numbered headings, rtf's
   list numbers), with tests of every format; fuzzed (`FuzzNumbering`).
   The libraries switch in their own PRs.
+- **`oleobject.Inspect` takes the stream that holds the object:** it
+  took an empty CONTENTS stream beside a Workbook for the object, so
+  Excel sheets embedded so were not unwrapped (go-fast-odf found 17 in
+  its bench set). A stream that holds the file is taken only where it
+  holds something; and where the storage's class names a Word, Excel or
+  PowerPoint document whose streams are there, that document is the
+  object, whatever stream is beside it.
 
 ## v0.2.0 (schema 0.3)
 
