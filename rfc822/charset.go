@@ -6,7 +6,7 @@
 //     suffix (NormalizeCharset).
 //   - Text labelled US-ASCII, or not labelled, that is valid UTF-8 is taken
 //     as UTF-8, as mail programs write it. Otherwise it is read in the set
-//     its bytes are recognised as where one is certain (DetectCharset),
+//     its bytes are recognised as where one is certain (detectCharset),
 //     and else has its bytes outside ASCII as U+FFFD.
 //   - "utf-16" and "ucs-2" without a byte order mark are big-endian (RFC
 //     2781), where the Encoding Standard reads them as little-endian.
@@ -92,7 +92,7 @@ func DecodeCharset(label string, b []byte) (string, CharsetResult) {
 		if !hasZero(b) && utf8.Valid(b) {
 			return string(b), CharsetResult{Known: true}
 		}
-		if set, ok := DetectCharset(b); ok {
+		if set, ok := detectCharset(b); ok {
 			s, res := DecodeCharset(set, b)
 			res.Detected = set
 			return s, res
@@ -158,11 +158,11 @@ func DecodeUTF16(b []byte, le bool) (string, CharsetResult) {
 	return string(out), CharsetResult{Known: true, Replaced: invalid > 0}
 }
 
-// Detect recognises the character set of text that declares none and is
-// not valid UTF-8 (or has zero bytes) from its bytes, where one is
+// detectCharset recognises the character set of text that declares none
+// and is not valid UTF-8 (or has zero bytes) from its bytes, where one is
 // certain, as go-fast-core's charset recognises it. It returns the label
 // to decode it with, or false.
-func DetectCharset(b []byte) (string, bool) {
+func detectCharset(b []byte) (string, bool) {
 	r := core.SniffText(b, "")
 	if r.Unknown {
 		return "", false

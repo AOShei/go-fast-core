@@ -98,6 +98,29 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   only continues one of the part before. The audit's corpus run (17,308
   documents, every library) found none. The test of continued tables
   now puts each piece in a part of its own.
+- **Unused exports removed** (CORE-10; Andrew, 2026-12-01), each
+  checked with `git grep` over every repository's main, tests and
+  commands included:
+  - `AppendLigatures` (use `ExpandLigatures`), `label.Alpha`,
+    `entity.Len`: removed.
+  - `ExtendLastSpan` and `rfc822.DetectCharset`: unexported; `AppendSpan`
+    and `rfc822.DecodeCharset` call them.
+  - `inflate.Gzip`: removed; `NewGzipReader` reads `.gz` files. The
+    tests keep it as their model of the reader (`gunzip`), still checked
+    against compress/gzip by `FuzzGzip`.
+  - Kept: `rfc822.KnownCharset` (go-fast-email's tests call it),
+    `cfb.Write` (go-fast-pdf's XPS tests build files with it) and
+    `charset.FromBOM`, which names one of the four values of
+    `Result.From` (`FromTransport` and `FromMeta` are not called outside
+    core either; removing one name of the set would leave a value
+    without a name).
+- **Package `hidden` is removed** (CORE-10): `blocktext` places display
+  reasons itself (the code of `hidden.Settle`, now inside `blocktext`).
+  Its one caller, go-fast-ooxml's flattened tables (`internal/wml/body.go`),
+  builds each row with a `blocktext.Builder` in `Keep` mode instead: the
+  cells appended with a tab between, a cell with display reasons inside
+  a span opened with them, and `Finish`, which places the display
+  reasons as `hidden.Settle` did.
 - **README, Warnings:** a shared code is raised once per part or per
   document, with a count, one message naming every kind it counts
   (go-fast-xml raised `input.external_reference` once per kind); only

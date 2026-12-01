@@ -33,7 +33,6 @@ import (
 
 	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/clean"
-	"github.com/AOShei/go-fast-core/hidden"
 )
 
 // Mode says how the white space of a piece of text is read: space, tab,
@@ -232,7 +231,7 @@ func (b *Builder) Open(s gofastcore.Span) Span {
 // they touch: white space between them is shown.
 //
 // The style and link of a span with display reasons follow the first
-// rule: hidden.Settle (from Finish) gives them a span of their
+// rule: settle (from Finish) gives them a span of their
 // own when the two ranges differ.
 //
 // A span closed, or forgotten by Reset, is not closed again: Close does
@@ -1181,7 +1180,7 @@ func (b *Builder) give(p, q int) {
 // display reasons. Spans still open give the block the part of their text read
 // so far and stay open, from the start of the next block (an element
 // that a block boundary falls inside). The reasons are placed by
-// hidden.Settle: one that covers all the text is the block's, the others
+// settle: one that covers all the text is the block's, the others
 // stay on their spans, and display is every reason the block has.
 // The spans are a new slice each time, the caller's to keep.
 func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofastcore.Display) {
@@ -1230,7 +1229,7 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 	if b.shadowing {
 		recorded = join(recorded)
 	}
-	spans, display = hidden.Settle(recorded, from, to, b.buf)
+	spans, display = settle(recorded, from, to, b.buf)
 	b.buf, b.pend, b.spans, b.lastDisplay = b.buf[:0], b.pend[:0], b.spans[:0], 0
 	// A span with display reasons still open hides the next block from
 	// its start: the text shown starts again with the next write (see

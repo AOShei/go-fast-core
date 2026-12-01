@@ -1,8 +1,8 @@
 // Package inflate decompresses deflate streams (RFC 1951) held in
 // memory: raw, as zip members are; in zlib's wrapping (RFC 1950), as PDF
-// streams are; and in gzip's (RFC 1952).
+// streams are; and in gzip's (RFC 1952), a piece at a time (GzipReader).
 //
-// Raw, Zlib and Gzip do what compress/flate, compress/zlib and
+// Raw, Zlib and GzipReader do what compress/flate, compress/zlib and
 // compress/gzip do with such a stream and give the same bytes, also for a
 // stream that is damaged or cut off: everything that was decompressed
 // before the damage. They are faster because they do not have to serve a

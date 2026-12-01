@@ -1,9 +1,8 @@
 // Package label writes the labels a reader sees in front of list items
 // and on pages: bullets, and numbers as letters and Roman numerals, and
 // reads Roman numerals back. Moved here from go-fast-ooxml and
-// go-fast-msbin (internal/label, the same in both), with Alpha, the
-// lettering HTML, RTF and OpenDocument use, and the page labels of
-// go-fast-pdf.
+// go-fast-msbin (internal/label, the same in both), with the page labels
+// of go-fast-pdf.
 package label
 
 import (
@@ -124,7 +123,7 @@ func digit(c byte) int {
 }
 
 // Letters writes 1 as A, 26 as Z, 27 as AA, 28 as BB: Office repeats
-// the letter, it does not count in base 26 (see Alpha). It is LettersN
+// the letter, it does not count in base 26. It is LettersN
 // with 30 repeats, and returns "" for a number past 780.
 func Letters(v int) string { return LettersN(v, 30) }
 
@@ -136,22 +135,4 @@ func LettersN(v, repeats int) string {
 		return ""
 	}
 	return strings.Repeat(string(rune('A'+(v-1)%26)), (v-1)/26+1)
-}
-
-// Alpha writes 1 as A, 26 as Z, 27 as AA, 28 as AB: it counts in base 26
-// without a zero, as CSS's upper-alpha, RTF and OpenDocument (without
-// letter synchronisation) do. It returns "" for a number below 1.
-func Alpha(v int) string {
-	if v < 1 {
-		return ""
-	}
-	var b [16]byte
-	i := len(b)
-	for v > 0 {
-		v--
-		i--
-		b[i] = byte('A' + v%26)
-		v /= 26
-	}
-	return string(b[i:])
 }

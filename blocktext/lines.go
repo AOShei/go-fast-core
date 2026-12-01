@@ -5,7 +5,6 @@ import (
 	"unicode"
 
 	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/hidden"
 )
 
 // Lines joins lines into the text of one block, a line feed between two:
@@ -166,7 +165,7 @@ func (l *Lines) breakTo(p int, d gofastcore.Display) {
 }
 
 // Finish returns the text, trimmed of white space at its ends, its spans
-// and its display reasons, placed as hidden.Settle places them: styles
+// and its display reasons, placed as settle places them: styles
 // and links trimmed of white space at their ends, display reasons as
 // declared, and a reason that covers all of the text the block's. The
 // spans are a new slice, the caller's to keep. It empties l.
@@ -175,7 +174,7 @@ func (l *Lines) Finish() (text string, spans []gofastcore.Span, display gofastco
 	to := len(bytes.TrimRightFunc(l.buf, unicode.IsSpace))
 	if from < to {
 		text = string(l.buf[from:to])
-		spans, display = hidden.Settle(l.spans, from, to, l.buf)
+		spans, display = settle(l.spans, from, to, l.buf)
 	}
 	l.buf, l.spans, l.first = l.buf[:0], l.spans[:0], 0
 	return text, spans, display

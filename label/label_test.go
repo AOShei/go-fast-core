@@ -40,17 +40,6 @@ func TestNumerals(t *testing.T) {
 	}
 }
 
-func TestAlpha(t *testing.T) {
-	for v, want := range map[int]string{0: "", -3: "", 1: "A", 26: "Z", 27: "AA", 28: "AB", 52: "AZ", 53: "BA", 702: "ZZ", 703: "AAA"} {
-		if got := Alpha(v); got != want {
-			t.Errorf("Alpha(%d) = %q, want %q", v, got, want)
-		}
-	}
-	if len(Alpha(int(^uint(0)>>1))) > 16 {
-		t.Error("the largest int does not fit")
-	}
-}
-
 func TestRomanN(t *testing.T) {
 	for _, c := range []struct {
 		v, k int

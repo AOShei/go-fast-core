@@ -728,9 +728,6 @@ func TestLigatures(t *testing.T) {
 		if got := ExpandLigatures(in); got != want {
 			t.Errorf("ExpandLigatures(%q) = %q, want %q", in, got, want)
 		}
-		if got := string(AppendLigatures([]byte("x"), []byte(in))); got != "x"+want {
-			t.Errorf("AppendLigatures(%q) = %q, want %q", in, got, "x"+want)
-		}
 	}
 	if Ligature('\ufb01') != "fi" || Ligature('\ufb06') != "st" || Ligature('f') != "" || Ligature('\ufb07') != "" {
 		t.Error("Ligature gives the wrong letters")

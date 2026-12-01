@@ -160,7 +160,7 @@ func TestSpanAcrossBlocks(t *testing.T) {
 	}
 }
 
-// Display reasons are placed as hidden.Settle places them: one that
+// Display reasons are placed as settle places them: one that
 // covers the text is the block's.
 func TestDisplay(t *testing.T) {
 	var b Builder

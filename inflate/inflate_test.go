@@ -29,7 +29,7 @@ var (
 	rawFormat = format{"raw", Raw,
 		func(r io.Reader) (io.Reader, error) { return flate.NewReader(r), nil },
 		func(w io.Writer, level int) (io.WriteCloser, error) { return flate.NewWriter(w, level) }}
-	gzipFormat = format{"gzip", Gzip,
+	gzipFormat = format{"gzip", gunzip,
 		func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) },
 		func(w io.Writer, level int) (io.WriteCloser, error) { return gzip.NewWriterLevel(w, level) }}
 	formats = []format{zlibFormat, rawFormat, gzipFormat}

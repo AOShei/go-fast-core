@@ -19,7 +19,7 @@ var ligatureLetters = [...]string{"ff", "fi", "fl", "ffi", "ffl", "st", "st"}
 // reader looking for "office" must find a document that spells it with
 // U+FB01. Nothing wider is done; this is not compatibility normalization.
 // An extractor that builds text a character at a time calls Ligature, and
-// one that has whole strings calls ExpandLigatures or AppendLigatures, so
+// one that has whole strings calls ExpandLigatures, so
 // that no library keeps its own table.
 func Ligature(r rune) string {
 	if r < ligatureFirst || r > ligatureLast {
@@ -68,23 +68,4 @@ func ExpandLigatures(s string) string {
 		i++
 	}
 	return b.String()
-}
-
-// AppendLigatures appends src to dst with every presentation-form
-// ligature written as its letters, and returns the extended slice. It is
-// ExpandLigatures for an extractor that assembles text in a buffer.
-func AppendLigatures(dst, src []byte) []byte {
-	start := 0
-	for i := 0; i+2 < len(src); i++ {
-		if src[i] != 0xEF {
-			continue
-		}
-		if k, ok := ligatureAt(src, i); ok {
-			dst = append(dst, src[start:i]...)
-			dst = append(dst, ligatureLetters[k]...)
-			i += 2
-			start = i + 1
-		}
-	}
-	return append(dst, src[start:]...)
 }

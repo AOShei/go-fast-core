@@ -55,12 +55,6 @@ func load() {
 	}
 }
 
-// Len returns the number of names in the table, legacy forms included.
-func Len() int {
-	once.Do(load)
-	return len(names)
-}
-
 // Named finds the longest named character reference at the start of s,
 // which follows an "&". It returns what the reference stands for, the
 // bytes of s it takes (its ";" included when it has one), and whether

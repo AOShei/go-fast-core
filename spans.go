@@ -13,18 +13,18 @@ import "unicode/utf8"
 // display reasons: a run of text read in pieces with the same properties
 // is one span. An empty s (Start >= End) is not appended.
 func AppendSpan(spans []Span, s Span) []Span {
-	if s.Start >= s.End || ExtendLastSpan(spans, s) {
+	if s.Start >= s.End || extendLastSpan(spans, s) {
 		return spans
 	}
 	return append(spans, s)
 }
 
-// ExtendLastSpan extends the last of spans to s.End, and reports true,
+// extendLastSpan extends the last of spans to s.End, and reports true,
 // when s starts where it ends and carries the same style, link and
 // display reasons. A reader that does more for a new span than append it
 // (charge its link to a budget) calls it first; spans may be the spans of
 // one paragraph, a part of a longer slice.
-func ExtendLastSpan(spans []Span, s Span) bool {
+func extendLastSpan(spans []Span, s Span) bool {
 	if n := len(spans); n > 0 {
 		if last := &spans[n-1]; last.End == s.Start && last.Style == s.Style && last.Href == s.Href && last.Display == s.Display {
 			last.End = max(last.End, s.End)

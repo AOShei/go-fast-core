@@ -27,13 +27,13 @@ func TestAppendSpan(t *testing.T) {
 	if !reflect.DeepEqual(spans, want) {
 		t.Errorf("got %+v\nwant %+v", spans, want)
 	}
-	// ExtendLastSpan on the spans of one paragraph, a part of a longer
+	// extendLastSpan on the spans of one paragraph, a part of a longer
 	// slice: the span before it is not touched.
 	all := []Span{{Start: 0, End: 4, Style: StyleBold}, {Start: 0, End: 2, Style: StyleBold}}
-	if !ExtendLastSpan(all[1:], Span{Start: 2, End: 3, Style: StyleBold}) || all[1].End != 3 || all[0].End != 4 {
+	if !extendLastSpan(all[1:], Span{Start: 2, End: 3, Style: StyleBold}) || all[1].End != 3 || all[0].End != 4 {
 		t.Errorf("extend: %+v", all)
 	}
-	if ExtendLastSpan(all[2:], Span{Start: 3, End: 4, Style: StyleBold}) || ExtendLastSpan(all, Span{Start: 3, End: 4, Href: "u"}) {
+	if extendLastSpan(all[2:], Span{Start: 3, End: 4, Style: StyleBold}) || extendLastSpan(all, Span{Start: 3, End: 4, Href: "u"}) {
 		t.Errorf("extended where it should not")
 	}
 }
