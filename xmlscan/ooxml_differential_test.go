@@ -159,19 +159,30 @@ func compare(data []byte) string {
 		}
 		return ""
 	}
-	ways := map[string]*Scanner{
-		"bytes":  NewBytes(data, nil),
-		"reader": New(bytes.NewReader(data), nil),
+	ways := map[string]func(recover bool) *Scanner{
+		"bytes":  func(r bool) *Scanner { return NewBytes(data, &Options{Recover: r}) },
+		"reader": func(r bool) *Scanner { return New(bytes.NewReader(data), &Options{Recover: r}) },
 	}
 	// Five bytes at a time into a 16-byte window makes every construct
 	// straddle a refill. It also re-reads a long tag from its start on each
 	// refill, which is quadratic, so it is kept to small inputs. A real
 	// source hands over kilobytes at a time and does not have that cost.
 	if len(data) <= 4<<10 {
-		ways["small window"] = New(&slowReader{data: data, step: 5}, &Options{BufferSize: 16})
+		ways["small window"] = func(r bool) *Scanner {
+			return New(&slowReader{data: data, step: 5}, &Options{BufferSize: 16, Recover: r})
+		}
 	}
-	for way, s := range ways {
+	for way, scanner := range ways {
+		s := scanner(false)
 		got, err := ourStream(s)
+		if err != nil && strings.Contains(err.Error(), "is not declared") {
+			// encoding/xml does not hold a document to the Namespaces
+			// specification; this package refuses a prefix not declared
+			// by default, and with Recover reads it as a namespace not
+			// known, which is compared.
+			s = scanner(true)
+			got, err = ourStream(s)
+		}
 		if errors.Is(err, ErrDepth) {
 			continue // refused on purpose; encoding/xml reads on
 		}

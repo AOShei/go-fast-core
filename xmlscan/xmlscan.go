@@ -21,14 +21,19 @@
 //     and a replacement read as markup is read from memory, within a bound
 //     on nesting and on the bytes all expansions produce together.
 //   - By default it reads well-formed XML and stops with ErrSyntax at the
-//     first error. With Options.Recover it reads on through damaged markup
+//     first error, a prefix that is not declared included (Namespaces in
+//     XML, Prefix Declared), and an end tag matches its start tag byte for
+//     byte, so two names that differ in bytes that are not UTF-8 are two
+//     names although both read as U+FFFD. With Options.Recover it reads on
+//     through damaged markup
 //     the way a lenient reader does and counts each repair: an end tag
 //     that matches an element further out closes what is inside it, one
 //     that matches nothing is dropped, elements left open at the end are
 //     closed, a "<" or "&" that starts no markup is text, an attribute
 //     without a value or quotes is read as far as it goes, and elements
 //     nested deeper than Options.MaxDepth are read as part of their
-//     ancestor (their tags passed over, their text kept).
+//     ancestor (their tags passed over, their text kept); a prefix not
+//     declared is a namespace not known (SpaceUnknown).
 //   - Comments, processing instructions and the document type declaration
 //     are tokens with Options.Markup; otherwise they are passed over, and
 //     a document type declaration is accepted only if it declares nothing
@@ -295,12 +300,20 @@ const (
 type elem struct {
 	nameStart int32 // offset of the qualified name in Scanner.names
 	nameLen   int32 // the bytes kept, at most MaxNameKept
-	fullLen   int32 // the length of the name as written
+	fullLen   int32 // the length of the name as written; -1 where it is mended (its name as written is in Scanner.raws), which named matches to no end tag
 	colon     int32 // index of ':' in the name, or -1
 	bind      int32 // the binding of the element's namespace, or a bind* value
 	space     Space // its number
 	bindMark  int32 // len(binds) before this element's declarations
 	bindBytes int32 // len(bindNames) before this element's declarations
+}
+
+// rawName is the name of an open element as written, where it is not
+// valid UTF-8: end tags are matched to it byte for byte, so that two
+// names that differ in bytes that are not UTF-8 do not match. The bytes
+// kept follow the mended name in Scanner.names.
+type rawName struct {
+	start, kept, full int32
 }
 
 type binding struct {
@@ -406,22 +419,24 @@ type Scanner struct {
 	// The last prefix resolved and its binding, while the bindings in
 	// scope are those of generation gen: a document's elements and
 	// attributes mostly share one prefix, which then costs no lookup.
-	lastPrefix []byte
-	lastBind   int32
-	lastGen    uint64
-	gen        uint64   // changes whenever the bindings in scope change
-	scratch    []byte   // decoded text of the current token
-	attrBuf    []byte   // decoded attribute values of the current token
-	fixed      []byte   // the text of the current token, made valid UTF-8 (validText)
-	ascii      bool     // the text of the token being read is known to be ASCII
-	fixValue   []byte   // an attribute value made valid UTF-8, before it is copied to attrBuf
-	namesHigh  bool     // a name in the current start tag has a byte beyond ASCII
-	skipping   bool     // Skip is passing over an element: text and attributes are not read
-	mendedName bool     // an element name of the document was not valid UTF-8 (endTag mends end tags to match)
-	attrFix    [][]byte // the attribute names made valid UTF-8, by index; nil for one that is
-	attrNested [][]byte // entities being expanded in an attribute value
-	endURI     []byte
-	endSpace   Space
+	lastPrefix  []byte
+	lastBind    int32
+	lastGen     uint64
+	gen         uint64    // changes whenever the bindings in scope change
+	scratch     []byte    // decoded text of the current token
+	attrBuf     []byte    // decoded attribute values of the current token
+	fixed       []byte    // the text of the current token, made valid UTF-8 (validText)
+	ascii       bool      // the text of the token being read is known to be ASCII
+	fixValue    []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
+	namesHigh   bool      // a name in the current start tag has a byte beyond ASCII
+	raws        []rawName // the names as written of the open elements that are mended
+	declared    []byte    // attribute prefixes found declared since the declarations last changed, each after its length
+	declaredGen uint64    // the gen they were found at
+	skipping    bool      // Skip is passing over an element: text and attributes are not read
+	attrFix     [][]byte  // the attribute names made valid UTF-8, by index; nil for one that is
+	attrNested  [][]byte  // entities being expanded in an attribute value
+	endURI      []byte
+	endSpace    Space
 
 	// Stats counts repairs, cuts and expansion.
 	Stats Stats
@@ -539,8 +554,7 @@ func (s *Scanner) reset(opts *Options) {
 	// to show.
 	s.qname, s.local, s.text, s.target, s.final = nil, nil, nil, nil, false
 	s.bind, s.space, s.tokStart, s.tokEnd = bindNone, NoSpace, 0, 0
-	s.stack, s.names, s.binds, s.bindNames = s.stack[:0], s.names[:0], s.binds[:0], s.bindNames[:0]
-	s.mendedName = false
+	s.stack, s.names, s.binds, s.bindNames, s.raws = s.stack[:0], s.names[:0], s.binds[:0], s.bindNames[:0], s.raws[:0]
 	s.gen++
 	if len(s.slots) > maxSlotsKept {
 		s.slots, s.heads, s.freeSlots = nil, s.heads[:0], s.freeSlots[:0] // do not carry a hostile file's prefixes around
@@ -647,8 +661,9 @@ func (s *Scanner) Local() []byte { return s.local }
 // is written in the source, prefix included. It is valid UTF-8: a byte
 // that is not part of a character is U+FFFD, counted in Stats.InvalidUTF8
 // at the Start token. An end tag is matched to its start tag by the name
-// so mended, so two names that differ only in such bytes match; a prefix
-// is bound by its bytes as written. A Start token has the whole name. An
+// as written, byte for byte, so two names that differ only in such bytes
+// do not match although both read the same; a prefix is bound by its
+// bytes as written. A Start token has the whole name. An
 // End token has what was kept of its start tag's name: all of it, or the
 // first MaxNameKept bytes or fewer of a longer one (Stats.NamesCut).
 func (s *Scanner) Name() []byte { return s.qname }
@@ -1637,9 +1652,6 @@ func (s *Scanner) endTag(b []byte) scanStatus {
 			break
 		}
 	}
-	if s.mendedName && !charset.ValidUTF8(name) {
-		name, _ = mendName(name, nil) // as its start tag's was, counted there
-	}
 	if s.over > 0 {
 		// Inside elements read as part of their ancestor.
 		s.over--
@@ -1647,12 +1659,16 @@ func (s *Scanner) endTag(b []byte) scanStatus {
 		return skipped
 	}
 	matched := len(s.stack) - 1
-	if !s.recover && matched >= 0 && !s.named(matched, name) {
+	if !s.recover && matched >= 0 && !s.endMatches(matched, name) {
 		top := &s.stack[matched]
-		s.syntax(fmt.Sprintf("end tag </%s> does not match <%s>", clip(name), clip(s.names[top.nameStart:top.nameStart+top.nameLen])))
+		shown := name
+		if !charset.ValidUTF8(shown) {
+			shown, _ = mendName(shown, nil) // for the message only
+		}
+		s.syntax(fmt.Sprintf("end tag </%s> does not match <%s>", clip(shown), clip(s.names[top.nameStart:top.nameStart+top.nameLen])))
 		return failed
 	}
-	for ; matched >= 0 && !s.named(matched, name); matched-- {
+	for ; matched >= 0 && !s.endMatches(matched, name); matched-- {
 	}
 	if matched < 0 {
 		// An end tag that closes nothing is dropped.
@@ -1678,10 +1694,34 @@ func (s *Scanner) endTag(b []byte) scanStatus {
 }
 
 // named reports whether the open element at stack index i has the given
-// qualified name.
+// qualified name. A mended name matches none (see endMatches).
 func (s *Scanner) named(i int, name []byte) bool {
 	e := &s.stack[i]
 	return len(name) == int(e.fullLen) && string(s.names[e.nameStart:e.nameStart+e.nameLen]) == string(name[:e.nameLen])
+}
+
+// endMatches reports whether an end tag's name, as written, is that of
+// the open element at stack index i: named, or for an element whose name
+// is mended (whose fullLen is -1, which named never matches), the name as
+// written, byte for byte.
+func (s *Scanner) endMatches(i int, name []byte) bool {
+	if s.stack[i].fullLen >= 0 {
+		return s.named(i, name)
+	}
+	r := s.rawOf(i)
+	return len(name) == int(r.full) && string(s.names[r.start:r.start+r.kept]) == string(name[:r.kept])
+}
+
+// rawOf returns the name as written of the open element at stack index
+// i, which is mended: the raws of the mended elements are in stack order.
+func (s *Scanner) rawOf(i int) rawName {
+	k := len(s.raws) - 1
+	for j := len(s.stack) - 1; j > i; j-- {
+		if s.stack[j].fullLen < 0 {
+			k--
+		}
+	}
+	return s.raws[k]
 }
 
 func isSpace(c byte) bool { return c == ' ' || c == '\n' || c == '\t' || c == '\r' }
@@ -1773,10 +1813,84 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 	}
 	s.tag = b[:i]
 	s.push(name, colon, declares)
+	if !s.recover && !s.skipping && (s.bind == bindUndeclared || len(s.attrs) > 0) {
+		if prefix, ok := s.undeclared(); !ok {
+			if !charset.ValidUTF8(prefix) {
+				prefix, _ = mendName(prefix, nil) // for the message only
+			}
+			s.syntax(fmt.Sprintf("prefix %q is not declared", clip(prefix)))
+			return failed
+		}
+	}
 	s.pos += i
 	s.pendingEnd = selfClose
 	s.kind = Start
 	return emitted // markup sets the span
+}
+
+// undeclared checks, for well-formed reading, that the prefixes of the
+// element just pushed and of its attributes are declared, as the XML
+// Namespaces specification requires (Prefix Declared); it returns the
+// first that is not. With Recover a prefix not declared is read as a
+// namespace not known (SpaceUnknown); inside an element Skip passes over,
+// whose declarations are not read, nothing is checked.
+func (s *Scanner) undeclared() ([]byte, bool) {
+	if s.bind == bindUndeclared {
+		return s.qname[:bytes.IndexByte(s.qname, ':')], false
+	}
+	// The element's own prefix is declared; most attributes have it, and
+	// cost a comparison. The others are looked up once per tag each, and
+	// those found declared are kept until the declarations in scope
+	// change (gen), as a document uses a few prefixes throughout.
+	var own []byte
+	if len(s.local) < len(s.qname) {
+		own = s.qname[:len(s.qname)-len(s.local)-1]
+	}
+	if s.declaredGen != s.gen {
+		s.declared, s.declaredGen = s.declared[:0], s.gen
+	}
+next:
+	for i := range s.attrs {
+		a := &s.attrs[i]
+		if a.colon < 0 {
+			continue
+		}
+		prefix := s.tag[a.name : a.name+a.colon]
+		if same(prefix, own) {
+			continue
+		}
+		for d := s.declared; len(d) > 0; {
+			n := int(d[0])
+			if same(d[1:1+n], prefix) {
+				continue next
+			}
+			d = d[1+n:]
+		}
+		if string(prefix) == "xmlns" {
+			continue
+		}
+		if s.lookupBind(prefix) == bindUndeclared {
+			return prefix, false
+		}
+		if len(prefix) < 256 && len(s.declared) < 256 {
+			s.declared = append(append(s.declared, byte(len(prefix))), prefix...)
+		}
+	}
+	return nil, true
+}
+
+// same reports whether a and b hold the same bytes, compared here rather
+// than by a call: prefixes are a few bytes long.
+func same(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // tagEnd finds the end of a start tag from b[i:] for Skip, which passes
@@ -2184,6 +2298,13 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 	e.space = s.spaceOf(e.bind)
 resolved:
 	s.names = append(s.names, kept...)
+	if s.namesHigh && len(name) > 0 && (len(full) != len(name) || &full[0] != &name[0]) {
+		// Mended: the name as written follows, for its end tag.
+		raw := name[:min(len(name), MaxNameKept)]
+		s.raws = append(s.raws, rawName{int32(len(s.names)), int32(len(raw)), int32(len(name))})
+		s.names = append(s.names, raw...)
+		e.fullLen = -1
+	}
 	s.stack = append(s.stack, e)
 	// The Start token has the whole name; only the End token has the
 	// kept one. Measured, a flag and a local name cost the least here.
@@ -2292,6 +2413,9 @@ func (s *Scanner) emptyIsNone(i int32) int32 {
 func (s *Scanner) pop() {
 	e := s.stack[len(s.stack)-1]
 	s.stack = s.stack[:len(s.stack)-1]
+	if e.fullLen < 0 {
+		s.raws = s.raws[:len(s.raws)-1]
+	}
 	s.qname = s.names[e.nameStart : e.nameStart+e.nameLen]
 	s.local = localOf(s.qname, e.colon)
 	s.bind, s.space = e.bind, e.space
@@ -2617,7 +2741,6 @@ func (s *Scanner) fixNames(name []byte, colon int) ([]byte, int) {
 	if !charset.ValidUTF8(name) {
 		name, _ = mendName(name, &s.Stats.InvalidUTF8)
 		colon = bytes.IndexByte(name, ':')
-		s.mendedName = true
 	}
 	s.attrFix = s.attrFix[:0]
 	for i := range s.attrs {
@@ -2852,7 +2975,8 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 // '=', a quoted value), their values not decoded: Stats counts nothing in
 // them (an unknown reference, a byte that is not UTF-8, an attribute or
 // value cut), and an error in the text or in a value is not found, where
-// an error in a tag's syntax is. The rest of the scan is as if the
+// an error in a tag's syntax is; nor is a prefix not declared, since the
+// declarations inside are not read. The rest of the scan is as if the
 // element had been read token by token. With Recover or Resolve, where
 // what is inside can change the structure, Skip reads it token by token.
 func (s *Scanner) Skip() bool {

@@ -11,6 +11,38 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   streams (CorelDRAW's, WordPerfect's `\x03WP61` and `\x03META`) gave
   the child extractor nothing to read. go-fast-odf found 10 such objects
   in its bench set and keeps a fallback until it re-pins.
+- **`xmlscan` reads as strictly as it says** (go-fast-ooxml reported
+  both): by default, the reading of well-formed XML,
+  - an end tag matches its start tag byte for byte: names with bytes
+    that are not UTF-8 are mended to U+FFFD for the caller, and were
+    matched mended, so `</\x89:f>` closed `<\x87:f>`. Now two such names
+    are different names, an error (and with `Recover`, an end tag that
+    closes nothing). The End token's name is mended as before.
+  - a prefix that is not declared, on an element or an attribute, is an
+    error (Namespaces in XML, Prefix Declared); it was read as a
+    namespace not known (`SpaceUnknown`), which `Recover` still does.
+    `xml` needs no declaration; inside an element `Skip` passes over,
+    whose declarations are not read, nothing is checked.
+
+  The cost, in instructions, reading a 4 MB Word body (prefixed elements
+  and attributes, as Office writes them) by default: 149.4 to 164.3
+  million (+10.0%): the end tags matched as written +1.1%, the element
+  prefixes checked +0.5%, the attribute prefixes checked +8.7%. With
+  `Recover`, and in what `Skip` passes over, nothing is checked.
+- **Corpora, with both changes:** go-fast-ooxml, go-fast-odf and
+  go-fast-xml at their main over 26,166 files (the ooxml bench and test
+  corpora, the Visio, OpenDocument and XML sets of the shared corpus,
+  dev and held-out, and the OpenDocument bench set), against v0.2.1: 4
+  documents differ, none held-out. Two OpenDocument bench files have
+  embedded objects now handed on whole as application/x-ole-storage (the
+  `oleobject` change; go-fast-odf gave them its own type); a fuzzer's
+  damaged .docx of Apache POI's tests gets `input.stream_damaged` for its
+  docProps/app.xml, whose prefix is not declared; a fuzzer's damaged
+  .xlsx of LibreOffice's tests, whose sheets fail already, names the
+  undeclared prefix in a `part.failed` message instead of a later
+  mismatched end tag. `FuzzXML`, which compares the scanner with
+  encoding/xml, compares a document with a prefix not declared through
+  `Recover`, since encoding/xml does not check namespaces.
 
 ## v0.2.1 (schema 0.3)
 

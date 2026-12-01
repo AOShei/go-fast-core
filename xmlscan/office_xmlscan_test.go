@@ -167,7 +167,6 @@ func TestNamespaces(t *testing.T) {
 		{"declared after use in the same tag", `<b:r b:y="2" xmlns:b="urn:b"/>`,
 			fmt.Sprintf(`<b:r@%d y@%d="2" b@%d="urn:b"> </b:r>`, nsB, nsB, SpaceUnknown)},
 		{"unlisted namespace", `<r xmlns="urn:other"/>`, fmt.Sprintf(`<r@%d xmlns@0="urn:other"> </r>`, SpaceUnknown)},
-		{"undeclared prefix", `<q:r q:x="1"/>`, fmt.Sprintf(`<q:r@%d x@%d="1"> </q:r>`, SpaceUnknown, SpaceUnknown)},
 		{"xml prefix", `<r xml:space="preserve"/>`, fmt.Sprintf(`<r@0 space@%d="preserve"> </r>`, SpaceXML)},
 		{"namespace written with a reference", `<r xmlns="urn&#58;a"/>`, fmt.Sprintf(`<r@%d xmlns@0="urn:a"> </r>`, nsA)},
 		{"attribute named like a declaration", `<r xmlnsfoo="1"/>`, `<r@0 xmlnsfoo@0="1"> </r>`},
@@ -345,7 +344,20 @@ func TestManyNamespacePrefixes(t *testing.T) {
 		fmt.Sprintf("b:in@%d", nsC), fmt.Sprintf("b:x@%d k@%d", nsC, nsC), fmt.Sprintf("n7:y@%d", nsA), "c@0",
 		fmt.Sprintf("b:x@%d", nsB), fmt.Sprintf("n7:y@%d", SpaceUnknown), fmt.Sprintf("zz:q@%d", SpaceUnknown),
 	}
+	// zz is not declared: an error in well-formed reading, a namespace not
+	// known with Recover.
 	eachWay(t, []byte(in), &Options{Spaces: testSpaces}, func(way string, s *Scanner) {
+		var got []string
+		for s.Next() != EOF {
+			if s.Kind() == Start {
+				got = append(got, string(s.Name()))
+			}
+		}
+		if !errors.Is(s.Err(), ErrSyntax) || !strings.Contains(s.Err().Error(), `prefix "zz" is not declared`) || len(got) != len(want)-1 {
+			t.Errorf("%s strict: err %v, %d starts", way, s.Err(), len(got))
+		}
+	})
+	eachWay(t, []byte(in), &Options{Spaces: testSpaces, Recover: true}, func(way string, s *Scanner) {
 		var got []string
 		for s.Next() != EOF {
 			if s.Kind() != Start {
@@ -367,9 +379,13 @@ func TestManyNamespacePrefixes(t *testing.T) {
 	s := NewBytes([]byte(in), &Options{Spaces: testSpaces})
 	for s.Next() != EOF {
 	}
-	s.ResetBytes([]byte(`<b:x/>`), &Options{Spaces: testSpaces})
+	s.ResetBytes([]byte(`<b:x/>`), &Options{Spaces: testSpaces, Recover: true})
 	if s.Next() != Start || s.Space() != SpaceUnknown {
 		t.Errorf("after reset: b:x has space %d", s.Space())
+	}
+	s.ResetBytes([]byte(`<b:x/>`), &Options{Spaces: testSpaces})
+	if s.Next() != EOF || !errors.Is(s.Err(), ErrSyntax) {
+		t.Errorf("after reset, strict: %v", s.Err())
 	}
 }
 
@@ -589,7 +605,7 @@ func TestInvalidUTF8IsReplaced(t *testing.T) {
 // counted once, and end tags still match their start tags by the bytes as
 // written.
 func TestInvalidUTF8InNames(t *testing.T) {
-	in := "<?t\xffx d?><p:r\xe9 xmlns:p=\"u\" a\xff:b\xfe=\"1\" c=\"2\"><n\u00e9/><p:r\xe9/></p:r\xe9>"
+	in := "<?t\xffx d?><p:r\xe9 xmlns:p=\"u\" xmlns:a\xff=\"w\" a\xff:b\xfe=\"1\" c=\"2\"><n\u00e9/><p:r\xe9/></p:r\xe9>"
 	for _, recover := range []bool{false, true} {
 		s := NewBytes([]byte(in), &Options{Recover: recover, Markup: true})
 		var got []string
@@ -608,26 +624,43 @@ func TestInvalidUTF8InNames(t *testing.T) {
 				got = append(got, "/"+string(s.Name())+"|"+string(s.Local()))
 			}
 		}
-		want := "?t\uFFFDx <p:r\uFFFD|r\uFFFD xmlns:p|p|p a\uFFFD:b\uFFFD|b\uFFFD|b\uFFFD c|c|c " +
+		want := "?t\uFFFDx <p:r\uFFFD|r\uFFFD xmlns:p|p|p xmlns:a\uFFFD|a\uFFFD|a\uFFFD a\uFFFD:b\uFFFD|b\uFFFD|b\uFFFD c|c|c " +
 			"<n\u00e9|n\u00e9 /n\u00e9|n\u00e9 <p:r\uFFFD|r\uFFFD /p:r\uFFFD|r\uFFFD /p:r\uFFFD|r\uFFFD"
 		if s.Err() != nil || strings.Join(got, " ") != want {
 			t.Errorf("recover %v: err %v\n%q\nwant\n%q", recover, s.Err(), strings.Join(got, " "), want)
 		}
-		// t\xffx, the outer r\xe9, a\xff:b\xfe and the inner r\xe9.
-		if s.Stats.InvalidUTF8 != 5 || s.Stats.Repairs != 0 {
-			t.Errorf("recover %v: InvalidUTF8 %d, want 5; repairs %d", recover, s.Stats.InvalidUTF8, s.Stats.Repairs)
+		// t\xffx, the outer r\xe9, xmlns:a\xff, a\xff:b\xfe and the inner
+		// r\xe9.
+		if s.Stats.InvalidUTF8 != 6 || s.Stats.Repairs != 0 {
+			t.Errorf("recover %v: InvalidUTF8 %d, want 6; repairs %d", recover, s.Stats.InvalidUTF8, s.Stats.Repairs)
 		}
 	}
-	// Names that differ only in bytes that are not UTF-8 match once
-	// mended, in strict reading too; an end tag written with a space is
-	// matched the same way.
-	s := NewBytes([]byte("<a\xff><b\xfe></b\xfe ></a\xfe>"), nil)
+	// An end tag matches its start tag byte for byte, the bytes that are
+	// not UTF-8 included (an end tag written with a space too); names
+	// that differ only in such bytes are different names, though both
+	// read as U+FFFD: in strict reading an error, with Recover an end
+	// tag that closes nothing.
+	s := NewBytes([]byte("<a\xff><b\xfe></b\xfe ></a\xff>"), nil)
 	n := 0
 	for k := s.Next(); k != EOF; k = s.Next() {
 		n++
 	}
 	if s.Err() != nil || n != 4 || s.Stats.InvalidUTF8 != 2 {
 		t.Errorf("strict: %d tokens, err %v, InvalidUTF8 %d", n, s.Err(), s.Stats.InvalidUTF8)
+	}
+	for _, in := range []string{"<a\xff></a\xfe>", "<r xmlns:\x87=\"u\" xmlns:\x89=\"u\"><\x87:f></\x89:f></r>", "<a\xff></a\xef\xbf\xbd>"} {
+		s = NewBytes([]byte(in), nil)
+		for s.Next() != EOF {
+		}
+		if !errors.Is(s.Err(), ErrSyntax) || !strings.Contains(s.Err().Error(), "does not match") {
+			t.Errorf("strict %q: %v", in, s.Err())
+		}
+		s = NewBytes([]byte(in), &Options{Recover: true})
+		for s.Next() != EOF {
+		}
+		if s.Err() != nil || s.Stats.Repairs == 0 {
+			t.Errorf("recover %q: %v, %d repairs", in, s.Err(), s.Stats.Repairs)
+		}
 	}
 }
 
@@ -650,7 +683,11 @@ func TestLongNameAtStart(t *testing.T) {
 		want := strings.ToValidUTF8(name, string(utf8.RuneError))
 		colon := strings.IndexByte(want, ':')
 		cut := len(want) > MaxNameKept
-		in := `<r xmlns:p="u"><` + name + ` a="1">t</` + name + `></r>`
+		decl := ""
+		if i := strings.IndexByte(name, ':'); i > 0 && name[:i] != "p" {
+			decl = ` xmlns:` + name[:i] + `="v"` // the long name's prefix, declared
+		}
+		in := `<r xmlns:p="u"` + decl + `><` + name + ` a="1">t</` + name + `></r>`
 		for _, recover := range []bool{false, true} {
 			for _, s := range []*Scanner{
 				NewBytes([]byte(in), &Options{Recover: recover}),
@@ -811,5 +848,63 @@ func TestNoAllocationPerToken(t *testing.T) {
 	read()
 	if n := testing.AllocsPerRun(20, read); n != 0 {
 		t.Errorf("%v allocations per document through a reader, want 0", n)
+	}
+}
+
+// A prefix not declared, on an element or an attribute, is not well-formed
+// (Namespaces in XML, Prefix Declared): an error by default, a namespace
+// not known (SpaceUnknown) with Recover. "xml" is declared by the
+// specification, and an xmlns: attribute declares.
+func TestUndeclaredPrefix(t *testing.T) {
+	for _, c := range []struct {
+		in, prefix string
+	}{
+		{`<q:r/>`, "q"},
+		{`<r q:x="1"/>`, "q"},
+		{`<r xmlns:p="u"><p:a/><q:b/></r>`, "q"},
+		{`<r><a xmlns:q="u"/><q:b/></r>`, "q"}, // out of scope
+		{`<xmlns:r/>`, "xmlns"},
+	} {
+		s := NewBytes([]byte(c.in), nil)
+		for s.Next() != EOF {
+		}
+		if !errors.Is(s.Err(), ErrSyntax) || !strings.Contains(s.Err().Error(), fmt.Sprintf("prefix %q is not declared", c.prefix)) {
+			t.Errorf("%s: %v", c.in, s.Err())
+		}
+		s = NewBytes([]byte(c.in), &Options{Recover: true})
+		unknown := false
+		for s.Next() != EOF {
+			if s.Kind() != Start {
+				continue
+			}
+			unknown = unknown || s.Space() == SpaceUnknown
+			for i := range s.NumAttr() {
+				if sp, _, _ := s.AttrAt(i); sp == SpaceUnknown {
+					unknown = true
+				}
+			}
+		}
+		if s.Err() != nil || !unknown {
+			t.Errorf("%s with Recover: %v, unknown %v", c.in, s.Err(), unknown)
+		}
+	}
+	for _, in := range []string{`<r xml:space="preserve"/>`, `<p:r xmlns:p="u" p:a="1" xmlns:q="v" q:b="2"><q:c/></p:r>`, `<r xmlns:p="u"><p:a/></r>`} {
+		s := NewBytes([]byte(in), nil)
+		for s.Next() != EOF {
+		}
+		if s.Err() != nil {
+			t.Errorf("%s: %v", in, s.Err())
+		}
+	}
+	// Inside an element Skip passes over, whose declarations are not
+	// read, nothing is checked; after it, as before.
+	s := NewBytes([]byte(`<r><s xmlns:q="u"><q:a q:b="1"/></s><q:c/></r>`), nil)
+	for s.Next() != EOF {
+		if s.Kind() == Start && string(s.Local()) == "s" {
+			s.Skip()
+		}
+	}
+	if !errors.Is(s.Err(), ErrSyntax) || !strings.Contains(s.Err().Error(), `prefix "q" is not declared`) {
+		t.Errorf("after Skip: %v", s.Err())
 	}
 }
