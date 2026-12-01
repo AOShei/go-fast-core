@@ -2,6 +2,24 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **Package `numbering`:** the labels of Word's numbered lists, once for
+  the three libraries that had a copy of the engine (go-fast-ooxml's
+  internal/wml/numbering.go, go-fast-msbin's and go-fast-rtf's copies of
+  it). `Lists` holds a document's `Definitions` (nine `Level`s each:
+  `Start`, `Format` by Word's numFmt names, `Text` such as "%1.%2.",
+  `Restart`, `Legal`, `Style`, `Font`) and `Instances` (a definition and
+  `Override`s of start or level); `Counter.Next(lists, numID, ilvl)`
+  gives a paragraph's label and whether the list is ordered;
+  `FormatNumber(v, format)` writes a number; `LevelOfStyle` and
+  `LinkStyles` are go-fast-ooxml's. Every fix of the copies is kept: an
+  override's level is kept only where the override gives one (rtf), a
+  definition may defer to a numbering style (ooxml). Their tests are
+  here as unit tests (ooxml's list labels and numbered headings, rtf's
+  list numbers), with tests of every format; fuzzed (`FuzzNumbering`).
+  The libraries switch in their own PRs.
+
 ## v0.2.0 (schema 0.3)
 
 - **Schema 0.3** (Andrew, 2026-12-01). Core's rule: the schema version
