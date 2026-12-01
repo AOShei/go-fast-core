@@ -1780,37 +1780,92 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 }
 
 // tagEnd finds the end of a start tag from b[i:] for Skip, which passes
-// over the attributes without reading them: it only follows quotes, so
-// that a '>' in a value does not end the tag. A tag it cannot follow so
-// (a '<' outside a value) is read by attrsStrict, which says what is
-// wrong with it. No namespace is declared: what a skipped element
+// over the attributes without reading them. It follows attrsStrict's
+// grammar exactly (a name, '=', a quoted value, as many times as there
+// are), so that a quote, a '>' or a '<' is read as attrsStrict reads it:
+// a quote in a name is part of the name, and anything in a value is the
+// value's. It neither records the attributes nor counts what they hold.
+// Where attrsStrict finds an error, tagEnd hands it the tag, which says
+// what is wrong. No namespace is declared: what a skipped element
 // declares is in scope only inside it.
 func (s *Scanner) tagEnd(b []byte, i int) (int, bool, scanStatus) {
-	for i < len(b) {
-		switch c := b[i]; c {
+	start := i
+	for {
+		for i < len(b) && isSpace(b[i]) {
+			i++
+		}
+		if i == len(b) {
+			return i, false, needMore
+		}
+		switch b[i] {
 		case '>':
-			return i + 1, i > 0 && b[i-1] == '/', emitted
-		case '"', '\'':
-			j := bytes.IndexByte(b[i+1:], c)
-			if j < 0 {
+			return i + 1, false, emitted
+		case '/':
+			if i+1 == len(b) {
 				return i, false, needMore
 			}
-			i += j + 2
-		case '<':
-			i, selfClose, _, st := s.attrsStrict(b, i)
-			return i, selfClose, st
-		default:
-			i++
-			for i < len(b) && !tagStops[b[i]] {
-				i++
+			if b[i+1] == '>' {
+				return i + 2, true, emitted
 			}
+			return s.tagError(b, start)
+		case '<':
+			return s.tagError(b, start)
 		}
+		// An attribute: name, '=', quoted value.
+		name := i
+		for i < len(b) && !attrNameStops[b[i]] {
+			i++
+		}
+		if i == len(b) {
+			return i, false, needMore
+		}
+		nameEnd := i
+		for i < len(b) && isSpace(b[i]) {
+			i++
+		}
+		if i == len(b) {
+			return i, false, needMore
+		}
+		if b[i] != '=' || nameEnd == name {
+			return s.tagError(b, start)
+		}
+		i++
+		for i < len(b) && isSpace(b[i]) {
+			i++
+		}
+		if i == len(b) {
+			return i, false, needMore
+		}
+		quote := b[i]
+		if quote != '"' && quote != '\'' {
+			return s.tagError(b, start)
+		}
+		i++
+		n := bytes.IndexByte(b[i:], quote)
+		if n < 0 {
+			return i, false, needMore
+		}
+		i += n + 1
 	}
-	return i, false, needMore
 }
 
-// tagStops are the bytes tagEnd stops at.
-var tagStops = [256]bool{'>': true, '"': true, '\'': true, '<': true}
+// tagError reads a start tag tagEnd found an error in with attrsStrict,
+// from its first attribute, so that the error is what reading the tag
+// gives.
+func (s *Scanner) tagError(b []byte, i int) (int, bool, scanStatus) {
+	i, selfClose, _, st := s.attrsStrict(b, i)
+	return i, selfClose, st
+}
+
+// attrNameStops are the bytes that end an attribute's name in
+// attrsStrict: attrNameEnds less ':' and the bytes beyond ASCII, which
+// are part of a name.
+var attrNameStops = func() (a [256]bool) {
+	for c := range 0x80 {
+		a[c] = attrNameEnds[c] && c != ':'
+	}
+	return
+}()
 
 // attrsStrict reads the attributes of a start tag from b[i:], up to and
 // including the tag's end, as well-formed XML has them: any error ends the
@@ -2792,10 +2847,12 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 //
 // It reads no more than the structure: the start and end tags, as deep as
 // they nest, and the comments, processing instructions and CDATA sections
-// that could hide one. The text and the attributes inside are passed over
-// without being decoded or checked, so Stats counts nothing in them (an
-// unknown reference, a byte that is not UTF-8, an attribute or value cut)
-// and an error in them is not found. The rest of the scan is as if the
+// that could hide one. The text inside is passed over without being
+// decoded or checked, and the attributes by their syntax alone (a name,
+// '=', a quoted value), their values not decoded: Stats counts nothing in
+// them (an unknown reference, a byte that is not UTF-8, an attribute or
+// value cut), and an error in the text or in a value is not found, where
+// an error in a tag's syntax is. The rest of the scan is as if the
 // element had been read token by token. With Recover or Resolve, where
 // what is inside can change the structure, Skip reads it token by token.
 func (s *Scanner) Skip() bool {
