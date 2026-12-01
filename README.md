@@ -160,7 +160,7 @@ text.encode("utf-8")[span["start"]:span["end"]].decode("utf-8")
 
 ### Images
 
-Every image is a block unless the caller asks for none (`ImagesNone`): where a picture stands is context, its alternative text is text its author wrote, and a caller may want to look at the picture itself (`ImagesData`). `Image.ID` identifies the image resource, not the block. `Image.Href` is where the image links to when the image itself is a link (a picture inside a link, a picture with a link of its own): `Markdown()` writes it as a link around the image. Each area of an image map has a link of its own and is not this. Equal IDs mean equal bytes, and several blocks may share one ID (a logo on every page). With `ImagesData`, the bytes are guaranteed only on the first block with a given ID in document order; repeats may omit them.
+Every image is a block unless the caller asks for none (`ImagesNone`): where a picture stands is context, its alternative text is text its author wrote, and a caller may want to look at the picture itself (`ImagesData`). `Image.ID` identifies the image resource, not the block. `Image.Href` is where the image links to when the image itself is a link (a picture inside a link, a picture with a link of its own): It is given whatever `Options.Spans` says: it belongs to the image, as `Image.ID` does, not to the spans over text. `Markdown()` writes it as a link around the image. Each area of an image map has a link of its own and is not this. Equal IDs mean equal bytes, and several blocks may share one ID (a logo on every page). With `ImagesData`, the bytes are guaranteed only on the first block with a given ID in document order; repeats may omit them.
 
 ## Warnings
 

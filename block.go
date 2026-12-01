@@ -440,7 +440,9 @@ type Image struct {
 	// Href is where the image links to when the image itself is a link (a
 	// picture inside a link, a picture with a link of its own): an
 	// address, or "#place" inside the document, as a span's Href is. It
-	// counts against the text budget as other link targets do. The areas
-	// of an image map, each with a link of its own, are not this.
+	// counts against the text budget as other link targets do. It is given
+	// whatever Options.Spans says: it belongs to the image, as its ID does,
+	// not to the spans over the text. The areas of an image map, each with
+	// a link of its own, are not this.
 	Href string `json:"href,omitempty"`
 }
