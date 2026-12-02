@@ -137,11 +137,9 @@ func build(t []uint32, lens []uint8, first uint, use int) (table []uint32, short
 			longest = n
 		}
 	}
-	// What is left in the table from the code before must not be taken
-	// for a link.
 	t = t[:1<<first]
-	clear(t)
 	if longest == 0 {
+		clear(t)
 		return t, 0, true
 	}
 	// The codes of each length take their share of the code space; at
@@ -179,25 +177,43 @@ func build(t []uint32, lens []uint8, first uint, use int) (table []uint32, short
 		}
 	}
 
+	// The first level is filled as the codes get longer: while the codes
+	// of n bits are placed it is 1<<n entries long, one entry a code, and
+	// on the way to the next length it doubles, a copy of itself; so a
+	// code of fewer bits ends up in every entry whose low bits are it.
+	// What no code of up to first bits fills is where longer codes start,
+	// zero until it links to their second level: what is left in the
+	// table from the code before must not be taken for a link.
+	size := uint(1) << min(shortest, first)
+	clear(t[:size])
+	i := 0
+	for n := shortest; n <= min(longest, first); n++ {
+		for ; size < 1<<n; size <<= 1 {
+			copy(t[size:size<<1], t[:size])
+		}
+		for c := count[n]; c > 0; c-- {
+			// The code is read from the input lowest bit first.
+			rev := uint32(bits.Reverse16(uint16(next[n]))) >> (16 - n)
+			next[n]++
+			t[rev] = entryFor(use, int(sorted[i]), uint32(n))
+			i++
+		}
+	}
+	for ; size < 1<<first; size <<= 1 {
+		copy(t[size:size<<1], t[:size])
+	}
+
 	sub := uint(0) // the bits that index a second level
 	if longest > first {
 		sub = longest - first
 	}
-	i := 0
-	for n := uint(1); n <= longest; n++ {
+	for n := first + 1; n <= longest; n++ {
 		for c := count[n]; c > 0; c-- {
 			sym := int(sorted[i])
 			i++
-			// The code is read from the input lowest bit first.
 			rev := uint32(bits.Reverse16(uint16(next[n]))) >> (16 - n)
 			next[n]++
 			e := entryFor(use, sym, uint32(n))
-			if n <= first {
-				for j := rev; j < 1<<first; j += 1 << n {
-					t[j] = e
-				}
-				continue
-			}
 			head := rev & (1<<first - 1)
 			link := t[head]
 			if link&kindMask != kindLink {

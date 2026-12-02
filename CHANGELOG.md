@@ -62,6 +62,51 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   byte a `MarshalJSON` returns again, and with one, `json.Encoder` ran
   70% to 85% more instructions than without (measured: structured data,
   Word, email), so `json.Marshal` stays as it was.
+- **`inflate` builds its Huffman tables faster** (output unchanged). The
+  first level of a table is filled as its codes get longer, doubling as
+  a copy of itself on the way from one code length to the next, and it
+  is cleared only as far as its shortest code; each code used to be
+  written to every entry it fills, one by one, into a table cleared
+  whole. The widths stay 10 bits (literals and lengths) and 7
+  (distances), so a decoder takes no more memory. Measured in user-space
+  instructions, the fewest of several runs, against v0.2.3:
+  - inflate alone: the 30,261 zlib streams of 1,654 PDF files, 12,700
+    to 12,197 million (−4.0%); the 147,917 deflated members of 6,902
+    Office, OpenDocument, EPUB and XPS files, 22,711 to 20,889 million
+    (−8.0%), and through a `Reader` 22,925 to 21,103 million (−7.9%).
+  - through the libraries at their main, each file of the batch
+    extracted on one thread: PDF (1,654 files) −0.96%, XPS (14)
+    −0.16%, Word (3,350) −2.81%, Excel (1,944) −0.40%, PowerPoint
+    (1,277) −3.90%, Visio (101) −2.14%, ODT (66) −2.34%, ODS (29)
+    −0.76%, ODP (29) −1.07%, ODG (67) −2.47%, EPUB (25) −0.50%, flat
+    OpenDocument (69) unchanged. Allocations within ±0.2% (±0.5% on
+    the small flat files, which inflate nothing).
+
+  A wider first level is a memory trade, for Andrew to decide, and not
+  done. 11 bits for literals takes 4 KiB more per decoder (its tables
+  8 to 12 KiB; decoders are pooled, for `Raw` and `Zlib`, and in the
+  pooled `Reader`s that read zip members, each with a 96 KiB buffer),
+  and 4 KiB more once for the fixed code. Against v0.2.3, in
+  instructions: inflate alone −4.6% (PDF streams) and −7.9% (zip
+  members); through the libraries PDF −1.04%, XPS −0.21%, Word −2.74%,
+  Excel −0.42%, PowerPoint −3.78%, Visio −2.11%, ODT −2.38%, ODS
+  −1.01%, ODP −1.11%, ODG −2.50%, EPUB −0.45%. 11 bits and 8 for
+  distances (+4.5 KiB per decoder): inflate alone −4.6% and −7.7%; PDF
+  −0.98%, XPS −0.17%, Word −2.66%, Excel −0.39%, PowerPoint −3.69%,
+  Visio −2.02%, ODT −2.30%, ODS −1.02%, ODP −1.08%, ODG −2.42%, EPUB
+  −0.14%. Wider still (12 bits, or 8 to 10 for distances with 10 or
+  12) takes more instructions than these. Processor cycles, counted on a
+  busy machine and so only a hint, favoured 11 and 8: inflate alone
+  about −7%, against −3% to −5% for the doubling alone.
+
+  New tests: `TestBuildAsOneByOne` and `FuzzBuild` compare every table
+  with the one filled one by one, for codes of every shape and widths
+  of 7 to 12 bits; `FuzzCompressed` compares with the standard library
+  the streams compress/flate writes, at every level, of data the fuzzer
+  chooses: whole, cut off, and through a `Reader`.
+- For every figure above, the output is the same byte for byte (the
+  JSON of every document of the batches, held-out files of the shared
+  corpus run and counted, not opened) from v0.2.3 and from this change.
 
 ## v0.2.3 (schema 0.3)
 
