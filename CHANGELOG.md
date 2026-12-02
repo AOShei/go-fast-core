@@ -2,8 +2,17 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.2.3 (schema 0.3)
 
+- **`Remarks` and `PointToGofast`, for the commands** (README,
+  Commands). `Remarks(warnings)` is the line every command wrote on
+  standard error for a document with warnings of severity error
+  (`warnings: child.failed, limit.exceeded (3)`), until now copied in each
+  command. `PointToGofast(child)` wraps a command's `Options.Child` so
+  that the message of an embedded file it refuses with `ErrUnsupported`
+  ends with `ReadByGofast`, naming the umbrella command `gofast`, which
+  reads every format of the series. Both are new API; nothing else
+  changes.
 - **README, Dependencies: hub and spoke** (Andrew, 2026-12-02). No two
   modules of the series may depend on each other, directly or through
   others. A library's command may import another extractor only lightly
