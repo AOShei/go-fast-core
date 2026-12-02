@@ -4,8 +4,10 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## v0.2.3 (schema 0.3)
 
-- **`Remarks` and `PointToGofast`, for the commands** (README,
-  Commands). `Remarks(warnings)` is the line every command wrote on
+- **`Document.Remarks`, `Remarks` and `PointToGofast`, for the
+  commands** (README, Commands). `Document.Remarks()` (and
+  `Remarks(warnings)`, for warnings a command gathered while writing a
+  document a part at a time) is the line every command wrote on
   standard error for a document with warnings of severity error
   (`warnings: child.failed, limit.exceeded (3)`), until now copied in each
   command. `PointToGofast(child)` wraps a command's `Options.Child` so

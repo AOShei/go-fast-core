@@ -51,4 +51,10 @@ func TestRemarks(t *testing.T) {
 	if got := Remarks(ws[1:2]); got != "" {
 		t.Errorf("no error: %q", got)
 	}
+	d := New("txt")
+	d.Warnings = ws[:2]
+	d.Parts = []Part{{Warnings: ws[2:]}}
+	if got, want := d.Remarks(), "warnings: child.failed, limit.exceeded (3)"; got != want {
+		t.Errorf("Document.Remarks: got %q, want %q", got, want)
+	}
 }

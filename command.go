@@ -31,13 +31,24 @@ func PointToGofast(child ChildFunc) ChildFunc {
 	}
 }
 
-// Remarks sums up what a document's warnings say that a person running a
-// command would want to know without reading the JSON: the codes of the
-// warnings of severity error, sorted, each followed by its count when it
-// occurs more than once: "warnings: child.failed, limit.exceeded (3)".
-// It is empty when there are none. A command gives it the document's
-// AllWarnings, or the warnings it gathered while writing the document a
-// part at a time, and writes a line naming the file on standard error.
+// Remarks sums up what the document's warnings, its own and its parts',
+// say that a person running a command would want to know without reading
+// the JSON: the codes of the warnings of severity error, sorted, each
+// followed by its count when it occurs more than once: "warnings:
+// child.failed, limit.exceeded (3)". It is empty when there are none. A
+// command writes it on standard error after the file's name.
+func (d *Document) Remarks() string {
+	counts := map[string]int{}
+	for _, w := range d.AllWarnings() {
+		if w.Severity == SeverityError {
+			counts[w.Code]++
+		}
+	}
+	return remarks(counts)
+}
+
+// Remarks is Document.Remarks for warnings a command gathered itself, as
+// one that writes a document a part at a time does.
 func Remarks(warnings []Warning) string {
 	counts := map[string]int{}
 	for _, w := range warnings {
@@ -45,6 +56,11 @@ func Remarks(warnings []Warning) string {
 			counts[w.Code]++
 		}
 	}
+	return remarks(counts)
+}
+
+// remarks writes the counts of the codes as Remarks says.
+func remarks(counts map[string]int) string {
 	if len(counts) == 0 {
 		return ""
 	}
