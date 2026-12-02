@@ -87,6 +87,17 @@ func (k Kind) MarshalText() ([]byte, error) {
 	return []byte(kindNames[k]), nil
 }
 
+// AppendText appends what MarshalText returns to b, with no allocation of
+// its own (encoding.TextAppender, which encoding/json uses where it is
+// built on encoding/json/v2). The other enums of the model have it too.
+func (k Kind) AppendText(b []byte) ([]byte, error) {
+	if k == KindInvalid || k >= kindEnd {
+		_, err := k.MarshalText()
+		return b, err
+	}
+	return append(b, kindNames[k]...), nil
+}
+
 func (k *Kind) UnmarshalText(b []byte) error {
 	*k = KindUnknown
 	for i := KindParagraph; i < kindEnd; i++ {
@@ -155,6 +166,14 @@ func (k PartKind) MarshalText() ([]byte, error) {
 	return []byte(partNames[k]), nil
 }
 
+func (k PartKind) AppendText(b []byte) ([]byte, error) {
+	if k == PartInvalid || k >= partEnd {
+		_, err := k.MarshalText()
+		return b, err
+	}
+	return append(b, partNames[k]...), nil
+}
+
 func (k *PartKind) UnmarshalText(b []byte) error {
 	*k = PartUnknown
 	for i := PartBody; i < partEnd; i++ {
@@ -196,6 +215,8 @@ func (o Origin) String() string {
 }
 
 func (o Origin) MarshalText() ([]byte, error) { return []byte(o.String()), nil }
+
+func (o Origin) AppendText(b []byte) ([]byte, error) { return append(b, o.String()...), nil }
 
 func (o *Origin) UnmarshalText(b []byte) error {
 	switch string(b) {
@@ -253,6 +274,14 @@ func (s Severity) MarshalText() ([]byte, error) {
 	return []byte(s.String()), nil
 }
 
+func (s Severity) AppendText(b []byte) ([]byte, error) {
+	if s == SeverityInvalid {
+		_, err := s.MarshalText()
+		return b, err
+	}
+	return append(b, s.String()...), nil
+}
+
 func (s *Severity) UnmarshalText(b []byte) error {
 	switch string(b) {
 	case "info":
@@ -295,6 +324,20 @@ func (s Style) String() string {
 }
 
 func (s Style) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+
+func (s Style) AppendText(b []byte) ([]byte, error) {
+	plus := false
+	for i, n := range styleNames {
+		if s&(1<<i) != 0 {
+			if plus {
+				b = append(b, '+')
+			}
+			b = append(b, n...)
+			plus = true
+		}
+	}
+	return b, nil
+}
 
 func (s *Style) UnmarshalText(b []byte) error {
 	*s = 0
@@ -354,6 +397,14 @@ func (t CellType) MarshalText() ([]byte, error) {
 		return nil, fmt.Errorf("gofastcore: cannot marshal cell type %d", uint8(t))
 	}
 	return []byte(cellNames[t]), nil
+}
+
+func (t CellType) AppendText(b []byte) ([]byte, error) {
+	if t == CellUnset || t >= cellEnd {
+		_, err := t.MarshalText()
+		return b, err
+	}
+	return append(b, cellNames[t]...), nil
 }
 
 func (t *CellType) UnmarshalText(b []byte) error {
