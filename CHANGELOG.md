@@ -2,6 +2,14 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **README, Dependencies: hub and spoke** (Andrew, 2026-12-02). No two
+  modules of the series may depend on each other, directly or through
+  others. A library's command may import another extractor only lightly
+  and one way; routing between formats belongs to `gofast`. Documentation
+  only.
+
 ## v0.2.2 (schema 0.3)
 
 - **`oleobject.Inspect`: a storage whose only stream that could hold the
