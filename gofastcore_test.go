@@ -43,7 +43,7 @@ func sample() *Document {
 		}},
 		{Kind: PartPage, Number: 42, Width: 612, Height: 792, Blocks: []Block{
 			{Kind: KindImage, Text: "Revenue chart", Image: &Image{ID: "obj-12", Width: 800, Height: 600, MIME: "image/jpeg"}},
-			{Kind: KindCode, Text: "x := 1", Attrs: map[string]string{"language": "go"}},
+			{Kind: KindCode, Text: "x := 1", Language: "go"},
 			{Kind: KindQuote, Level: 1, Text: "Strong quarter."},
 			{Kind: KindFooter, Text: "2"},
 		}},
@@ -75,7 +75,7 @@ func TestJSONRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{
-		`"kind":"page"`, `"kind":"list_item"`, `"style":"bold+italic"`, `"schema_version":"0.3"`,
+		`"kind":"page"`, `"kind":"list_item"`, `"style":"bold+italic"`, `"schema_version":"0.4"`,
 		`"origin":"inferred"`, `"severity":"warning"`, `"number":42`, `"outline":[`,
 	} {
 		if !strings.Contains(string(data), s) {
@@ -331,24 +331,27 @@ func TestIterators(t *testing.T) {
 
 func TestValidateRejects(t *testing.T) {
 	cases := map[string]func(*Document){
-		"no parts":             func(d *Document) { d.Parts = nil },
-		"no schema version":    func(d *Document) { d.SchemaVersion = "" },
-		"no format":            func(d *Document) { d.Source.Format = "" },
-		"numbers not rising":   func(d *Document) { d.Parts[1].Number = 40 },
-		"number zero":          func(d *Document) { d.Parts[0].Number = 0 },
-		"invalid part kind":    func(d *Document) { d.Parts[0].Kind = PartInvalid },
-		"invalid block kind":   func(d *Document) { d.Parts[0].Blocks[0].Kind = KindInvalid },
-		"unknown block kind":   func(d *Document) { d.Parts[0].Blocks[0].Kind = KindUnknown },
-		"unknown origin":       func(d *Document) { d.Parts[0].Blocks[0].Origin = OriginUnknown },
-		"heading level":        func(d *Document) { d.Parts[0].Blocks[1].Level = 0 },
-		"invalid utf-8 text":   func(d *Document) { d.Parts[0].Blocks[2].Text = "bad \xff byte" },
-		"invalid utf-8 author": func(d *Document) { d.Metadata.Authors[0] = "\xff" },
-		"invalid utf-8 extra":  func(d *Document) { d.Metadata.Extra["producer"] = "\xff" },
-		"invalid utf-8 attr":   func(d *Document) { d.Parts[1].Blocks[1].Attrs["language"] = "\xff" },
-		"invalid utf-8 marker": func(d *Document) { d.Parts[0].Blocks[4].Marker = "\xff" },
-		"invalid utf-8 href":   func(d *Document) { d.Parts[0].Blocks[2].Spans[0].Href = "\xff" },
-		"invalid utf-8 cell":   func(d *Document) { d.Parts[0].Blocks[5].Table.Rows[1][0] = "\xff" },
-		"span out of range":    func(d *Document) { d.Parts[0].Blocks[2].Spans[0].End = 999 },
+		"no parts":                func(d *Document) { d.Parts = nil },
+		"no schema version":       func(d *Document) { d.SchemaVersion = "" },
+		"no format":               func(d *Document) { d.Source.Format = "" },
+		"numbers not rising":      func(d *Document) { d.Parts[1].Number = 40 },
+		"number zero":             func(d *Document) { d.Parts[0].Number = 0 },
+		"invalid part kind":       func(d *Document) { d.Parts[0].Kind = PartInvalid },
+		"invalid block kind":      func(d *Document) { d.Parts[0].Blocks[0].Kind = KindInvalid },
+		"unknown block kind":      func(d *Document) { d.Parts[0].Blocks[0].Kind = KindUnknown },
+		"unknown origin":          func(d *Document) { d.Parts[0].Blocks[0].Origin = OriginUnknown },
+		"heading level":           func(d *Document) { d.Parts[0].Blocks[1].Level = 0 },
+		"invalid utf-8 text":      func(d *Document) { d.Parts[0].Blocks[2].Text = "bad \xff byte" },
+		"invalid utf-8 author":    func(d *Document) { d.Metadata.Authors[0] = "\xff" },
+		"invalid utf-8 extra":     func(d *Document) { d.Metadata.Extra["producer"] = "\xff" },
+		"invalid utf-8 attr":      func(d *Document) { d.Parts[0].Blocks[0].Attrs = map[string]string{"note": "\xff"} },
+		"invalid utf-8 language":  func(d *Document) { d.Parts[1].Blocks[1].Language = "\xff" },
+		"language on a paragraph": func(d *Document) { d.Parts[0].Blocks[2].Language = "go" },
+		"language as an attr":     func(d *Document) { d.Parts[1].Blocks[1].Attrs = map[string]string{"language": "go"} },
+		"invalid utf-8 marker":    func(d *Document) { d.Parts[0].Blocks[4].Marker = "\xff" },
+		"invalid utf-8 href":      func(d *Document) { d.Parts[0].Blocks[2].Spans[0].Href = "\xff" },
+		"invalid utf-8 cell":      func(d *Document) { d.Parts[0].Blocks[5].Table.Rows[1][0] = "\xff" },
+		"span out of range":       func(d *Document) { d.Parts[0].Blocks[2].Spans[0].End = 999 },
 		// "région": the é occupies bytes 23 and 24.
 		"span splits a rune":  func(d *Document) { d.Parts[0].Blocks[2].Spans[0].End = 24 },
 		"list level":          func(d *Document) { d.Parts[0].Blocks[3].Level = 0 },

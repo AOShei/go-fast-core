@@ -8,7 +8,7 @@ Every extractor (`go-fast-pdf`, `go-fast-ooxml`, `go-fast-odf`, `go-fast-html`, 
 import "github.com/AOShei/go-fast-core" // package gofastcore
 ```
 
-**Status: schema version 0.3.** The module's version is its latest tag, listed in [CHANGELOG.md](CHANGELOG.md); the schema version is the `schema_version` in every document and changes only as [Schema evolution](#schema-evolution) says. Schema 0.1 was agreed with the PDF extractor over two review rounds on 2026-11-18. Schema 0.2 (2026-11-20) replaced the hidden-text verdicts with what a file declares about display; see [What the file declares](#what-the-file-declares). Schema 0.3 (2026-12-01, module v0.2.0) removed the stored kind `generator`, narrowed `Continued` (go-fast is not a chunker) and fixed `part.no_text` at info. Changes are in [CHANGELOG.md](CHANGELOG.md).
+**Status: schema version 0.4.** The module's version is its latest tag, listed in [CHANGELOG.md](CHANGELOG.md); the schema version is the `schema_version` in every document and changes only as [Schema evolution](#schema-evolution) says. Schema 0.1 was agreed with the PDF extractor over two review rounds on 2026-11-18. Schema 0.2 (2026-11-20) replaced the hidden-text verdicts with what a file declares about display; see [What the file declares](#what-the-file-declares). Schema 0.3 (2026-12-01, module v0.2.0) removed the stored kind `generator`, narrowed `Continued` (go-fast is not a chunker) and fixed `part.no_text` at info. Schema 0.4 (module v0.3.0) moved a code block's language from `Attrs["language"]` to `Block.Language`. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Series conventions
 
@@ -50,7 +50,7 @@ A block has a `Kind`, usually `Text`, and kind-specific fields:
 | `list_item` | item text without the marker | nesting depth, from 1 | `Ordered`, `Marker` |
 | `table` | empty | | `Table` (rows of cell strings, header row count, which may be every row where the file declares a table's only rows headers, merges, details of cells); `Attrs`: `name`, `role` (`chart`, `pivot`), for a chart `chart`, `x_axis`, `y_axis` |
 | `image` | alt text or description | | `Image` (id, MIME, pixel size, optional bytes, the address the image links to when it is a link) |
-| `code` | verbatim code | | `Attrs["language"]` |
+| `code` | verbatim code | | `Language` |
 | `quote` | quoted text | nesting depth, from 1 | |
 | `caption` | caption text | | |
 | `footnote` | note text | | `Marker` |
@@ -551,7 +551,7 @@ go-fast-ooxml reads the macro and template variants of docx, xlsx and pptx, bina
 
 ```json
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "source": {"format": "pdf", "name": "report.pdf"},
   "metadata": {"title": "Q3 Report", "authors": ["A. Writer"]},
   "outline": [{"title": "Q3 Report", "level": 1, "part": 1, "y": 72}],
@@ -581,5 +581,5 @@ go-fast-ooxml reads the macro and template variants of docx, xlsx and pptx, bina
 
 ## Deferred
 
-- **Streaming.** No shared `Sink` yet (schema 0.3), but nothing prevents one: parts are self-contained, carry their own warnings, and need not be numbered contiguously. One conflict must be settled before a sink is designed. Some inferred structure needs the whole document (PDF heading levels need the document-wide body font size; header/footer tagging compares pages), so a streaming extractor either offers only page-local inference or runs a statistics pass first. That decides whether a sink receives final parts or provisional ones. When it is added, it should come with a serialized form (one header line, one line per part, one trailer line) for the CLI and non-Go consumers.
+- **Streaming.** No shared `Sink` yet (schema 0.4), but nothing prevents one: parts are self-contained, carry their own warnings, and need not be numbered contiguously. One conflict must be settled before a sink is designed. Some inferred structure needs the whole document (PDF heading levels need the document-wide body font size; header/footer tagging compares pages), so a streaming extractor either offers only page-local inference or runs a statistics pass first. That decides whether a sink receives final parts or provisional ones. When it is added, it should come with a serialized form (one header line, one line per part, one trailer line) for the CLI and non-Go consumers.
 - **Numeric confidence.** Only if measurements from the PDF layout work show that a score would be meaningful.

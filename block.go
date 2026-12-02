@@ -12,7 +12,7 @@ import "slices"
 //	KindListItem     item text, no marker nesting, from 1 Ordered, Marker
 //	KindTable        empty                -               Table
 //	KindImage        alt text / caption   -               Image
-//	KindCode         code, verbatim       -               Attrs["language"]
+//	KindCode         code, verbatim       -               Language
 //	KindQuote        quoted text          nesting, from 1 -
 //	KindCaption      caption text         -               -
 //	KindFootnote     note text            -               Marker
@@ -86,6 +86,13 @@ type Block struct {
 	Ordered bool   `json:"ordered,omitempty"`
 	Marker  string `json:"marker,omitempty"`
 
+	// Language is the language a code block is written in, as the source
+	// names it or as its format is ("json", "css", "vba", "javascript"):
+	// a programming or data language, not a human one (that is
+	// Metadata.Language). Only a KindCode block has one; empty when the
+	// source does not say.
+	Language string `json:"language,omitempty"`
+
 	// Spans carries inline formatting and links over Text, and marks the
 	// ranges the file declares not shown or not inked. Formatting and links
 	// are optional and only produced when Options.Spans is set; spans with
@@ -120,8 +127,6 @@ const (
 	// AttrLevel is the real level of a heading deeper than six, in
 	// decimal ("8").
 	AttrLevel = "level"
-	// AttrLanguage is the programming language of a KindCode block.
-	AttrLanguage = "language"
 	// AttrName is the name the source gives a table, a pivot table or a
 	// chart ("SalesTable").
 	AttrName = "name"

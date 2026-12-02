@@ -12,7 +12,7 @@ func TestRenderStoredBlockInPart(t *testing.T) {
 	d.Parts = []Part{
 		{Kind: PartPage, Number: 1, Blocks: []Block{
 			{Kind: KindParagraph, Text: "Before the script."},
-			{Kind: KindCode, Text: "app.alert(1)", Attrs: map[string]string{AttrStored: StoredMacro, AttrLanguage: "javascript"}},
+			{Kind: KindCode, Text: "app.alert(1)", Attrs: map[string]string{AttrStored: StoredMacro}, Language: "javascript"},
 			{Kind: KindParagraph, Text: "After the script."},
 		}},
 		{Kind: PartStored, Number: 2, Blocks: []Block{

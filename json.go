@@ -736,6 +736,10 @@ func (w *jsonWriter) block(b *Block) {
 		w.key(`"marker":`, false)
 		w.str(b.Marker)
 	}
+	if b.Language != "" {
+		w.key(`"language":`, false)
+		w.str(b.Language)
+	}
 	if len(b.Spans) > 0 {
 		w.key(`"spans":`, false)
 		w.open('[')
