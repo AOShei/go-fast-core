@@ -90,6 +90,19 @@ func (b *Block) AppendJSON(dst []byte, opts *JSONOptions) ([]byte, error) {
 	return w.result(dst)
 }
 
+// AppendJSONString appends s to dst as a JSON string, as AppendJSON
+// writes each string of the model with the same options: a byte that is
+// not UTF-8 becomes U+FFFD, U+2028 and U+2029 are escaped, and <, > and
+// & are escaped where opts.EscapeHTML is set (Prefix and Indent do not
+// apply to a string). A program that writes part of a document itself,
+// such as a command that writes a table a row at a time, writes its
+// strings with it in the form of the rest, whatever the toolchain.
+func AppendJSONString(dst []byte, s string, opts *JSONOptions) []byte {
+	w := newJSONWriter(dst, opts)
+	w.str(s)
+	return w.b
+}
+
 // jsonWriter appends JSON to b.
 type jsonWriter struct {
 	b      []byte

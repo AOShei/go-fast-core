@@ -160,6 +160,8 @@ _, err = out.Write(append(buf, '\n'))
 
 The bytes are the same whatever toolchain builds the program: those of `encoding/json` in Go 1.27, which is built on `encoding/json/v2` (the `jsonv2` experiment, on by default there). The first implementation of `encoding/json`, which Go 1.25 and 1.26 build (and Go 1.27 with `GOEXPERIMENT=nojsonv2`), differs on two points, and there `AppendJSON` does not follow it: a byte that is not UTF-8 is written as U+FFFD itself, in UTF-8 (bytes `EF BF BD`), where the first implementation writes the six characters `\ufffd` (both read back as the same string); and nesting deeper than 10,000 objects and arrays (a chain of about 5,000 children) is refused, indented or not, where the first implementation refuses it only when it indents. Everything else is byte for byte what either writes. Tests compare the writer with `encoding/json` on generated documents of every shape, under both implementations (under the first, after bringing its output to the Go 1.27 form), and check the two differences on their own.
 
+`AppendJSONString(dst, s, opts)` writes one string as `AppendJSON` writes the strings of the model, for a command that writes some values itself (a table a row at a time, say) and wants them in the same form as the rest whatever the toolchain.
+
 ### Coordinates
 
 `Part.Width`/`Height` and `Loc.BBox` describe the part **as displayed**: origin top-left, y increasing downward. For PDF that is the CropBox after `/Rotate` and `UserUnit` are applied, in points. A box drawn at `BBox` on a rendered image of the page encloses the block.
