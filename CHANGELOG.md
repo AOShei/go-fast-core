@@ -2,7 +2,9 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
-## Unreleased
+## v0.2.4 (schema 0.3)
+
+The tag v0.2.4 was made before this heading: its own copy of this file calls these changes Unreleased.
 
 - **Requires Go 1.26** (was 1.25), the oldest Go release still supported, as every module of the series now does (go-fast-core's README, Series conventions: the minimum follows Go's supported releases). CI tests Go 1.26 and the latest stable release.
 - **`Document.AppendJSON`, `Part.AppendJSON`, `Block.AppendJSON` and
