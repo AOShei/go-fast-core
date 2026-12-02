@@ -70,6 +70,26 @@ func (d Display) String() string {
 
 func (d Display) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
+func (d Display) AppendText(b []byte) ([]byte, error) {
+	plus := false
+	for i, n := range displayNames {
+		if d&(1<<i) != 0 {
+			if plus {
+				b = append(b, '+')
+			}
+			b = append(b, n...)
+			plus = true
+		}
+	}
+	if d >= displayEnd {
+		if plus {
+			b = append(b, '+')
+		}
+		b = append(b, "unknown"...)
+	}
+	return b, nil
+}
+
 func (d *Display) UnmarshalText(b []byte) error {
 	*d = 0
 	if len(b) == 0 {

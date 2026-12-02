@@ -1,0 +1,592 @@
+package gofastcore
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"math"
+	"math/rand/v2"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The JSON the model writes by hand (json.go) is compared here with what
+// encoding/json writes for it by reflection.
+
+// TestJSONNoMarshaler: encoding/json writes the model by reflection, as
+// the tests here compare with. A MarshalJSON or MarshalText on these
+// types would make json.Marshal slower (it checks again what they
+// return) and these tests compare the writer with itself.
+func TestJSONNoMarshaler(t *testing.T) {
+	marshaler := reflect.TypeFor[json.Marshaler]()
+	text := reflect.TypeFor[interface{ MarshalText() ([]byte, error) }]()
+	for _, v := range []any{Document{}, Part{}, Block{}, Source{}, Metadata{}, OutlineItem{}, Span{},
+		Table{}, CellDetail{}, Merge{}, Image{}, Location{}, Rect{}, Warning{}, DisplayCells{}} {
+		typ := reflect.TypeOf(v)
+		for _, t2 := range []reflect.Type{typ, reflect.PointerTo(typ)} {
+			if t2.Implements(marshaler) || t2.Implements(text) {
+				t.Errorf("%v has a MarshalJSON or MarshalText method", t2)
+			}
+		}
+	}
+}
+
+// jsonCases are the ways the JSON is written: escaping HTML or not,
+// indented or not.
+var jsonCases = []JSONOptions{
+	{},
+	{EscapeHTML: true},
+	{Indent: "  "},
+	{EscapeHTML: true, Prefix: "\t>", Indent: "\t"},
+	{Prefix: "    "},
+}
+
+// refEncode writes v with a json.Encoder set as opts says, without the
+// newline Encode adds.
+func refEncode(v any, opts JSONOptions) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(opts.EscapeHTML)
+	enc.SetIndent(opts.Prefix, opts.Indent)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// checkJSON compares what AppendJSON writes for d, and for its parts
+// and blocks, with what encoding/json writes for them.
+func checkJSON(t *testing.T, d *Document) {
+	t.Helper()
+	same := func(what string, o JSONOptions, got []byte, gotErr error, want []byte, wantErr error) {
+		t.Helper()
+		if (gotErr != nil) != (wantErr != nil) {
+			t.Fatalf("%s %+v: error %v, encoding/json %v", what, o, gotErr, wantErr)
+		}
+		if wantErr == nil && !bytes.Equal(got, want) {
+			i := 0
+			for i < len(got) && i < len(want) && got[i] == want[i] {
+				i++
+			}
+			t.Fatalf("%s %+v differs at byte %d:\n got  %q\n want %q", what, o, i, clip(got, i), clip(want, i))
+		}
+	}
+	for _, o := range jsonCases {
+		want, wantErr := refEncode(d, o)
+		got, gotErr := d.AppendJSON([]byte("x"), &o)
+		if gotErr == nil {
+			if got[0] != 'x' {
+				t.Fatal("AppendJSON lost what dst held")
+			}
+			got = got[1:]
+		}
+		same("Document", o, got, gotErr, want, wantErr)
+	}
+	want, wantErr := json.Marshal(d)
+	got, gotErr := d.AppendJSON(nil, &JSONOptions{EscapeHTML: true})
+	same("json.Marshal", JSONOptions{EscapeHTML: true}, got, gotErr, want, wantErr)
+	want, wantErr = refEncode(d, JSONOptions{})
+	got, gotErr = d.AppendJSON(nil, nil)
+	same("nil options", JSONOptions{}, got, gotErr, want, wantErr)
+
+	for i := range d.Parts {
+		p := &d.Parts[i]
+		for _, o := range jsonCases[:4] {
+			want, wantErr := refEncode(p, o)
+			got, gotErr := p.AppendJSON(nil, &o)
+			same("Part", o, got, gotErr, want, wantErr)
+		}
+		for j := range p.Blocks {
+			b := &p.Blocks[j]
+			for _, o := range jsonCases[:4] {
+				want, wantErr := refEncode(b, o)
+				got, gotErr := b.AppendJSON(nil, &o)
+				same("Block", o, got, gotErr, want, wantErr)
+			}
+		}
+	}
+}
+
+func clip(b []byte, i int) []byte {
+	lo, hi := max(0, i-60), min(len(b), i+60)
+	return b[lo:hi]
+}
+
+// filler fills a value of any type of the model from a stream of bytes,
+// by reflection, so that a field added to the model is filled too. The
+// values lean to those encoding/json treats with care: strings with
+// characters it escapes or replaces, numbers at the edges of its
+// formats, nil and empty lists, enums out of range.
+type filler struct {
+	data  []byte
+	depth int
+	bad   bool // whether to make values encoding/json refuses
+}
+
+func (f *filler) byte() byte {
+	if len(f.data) == 0 {
+		return 0
+	}
+	b := f.data[0]
+	f.data = f.data[1:]
+	return b
+}
+
+func (f *filler) uint64() uint64 {
+	var b [8]byte
+	n := copy(b[:], f.data)
+	f.data = f.data[n:]
+	return binary.LittleEndian.Uint64(b[:])
+}
+
+var fillStrings = []string{
+	"", "a", "Hello, world", "<b>&amp;</b>", "x>y", "\u2028", "a\u2029b", "\"quoted\"", `back\slash`,
+	"tab\tnew\nline\rcr", "\x00\x01\x1f\x7f", "\b\f", "caf\u00e9", "\u65e5\u672c\u8a9e", "\U0001F600",
+	"\xff", "a\xc3", "\xed\xa0\x80", "\xe2\x80", "\ufffd", "\xef\xbb\xbf", "</script>", "&",
+}
+
+var fillFloats = []float64{
+	0, math.Copysign(0, -1), 1, -1, 0.5, 1e-6, 1e-7, 9.999999e-7, 1e20, 1e21, 1e-300, 1e300,
+	123456789.123, -2.5e-9, math.SmallestNonzeroFloat64, math.MaxFloat64, 595.28, 841.89,
+	math.NaN(), math.Inf(1), math.Inf(-1),
+}
+
+func (f *filler) string() string {
+	c := f.byte()
+	if c < 200 {
+		return fillStrings[int(c)%len(fillStrings)]
+	}
+	// Bytes as they come, up to 24 of them.
+	n := min(int(c-200)%25, len(f.data))
+	s := string(f.data[:n])
+	f.data = f.data[n:]
+	return s
+}
+
+func (f *filler) float() float64 {
+	c := f.byte()
+	if c < 236 || !f.bad && c < 240 {
+		return fillFloats[int(c)%(len(fillFloats)-3)]
+	}
+	if c < 240 {
+		return fillFloats[len(fillFloats)-3+int(c)%3]
+	}
+	x := math.Float64frombits(f.uint64())
+	if !f.bad && (math.IsNaN(x) || math.IsInf(x, 0)) {
+		return 1
+	}
+	return x
+}
+
+func (f *filler) time() time.Time {
+	switch f.byte() % 8 {
+	case 0, 1:
+		return time.Time{}
+	case 2:
+		return time.Date(2024, 3, 1, 12, 30, 15, 0, time.UTC)
+	case 3:
+		return time.Date(1999, 12, 31, 23, 59, 59, 123456789, time.FixedZone("", -5*3600-30*60))
+	case 4:
+		if f.bad {
+			return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) // marshalling fails
+		}
+		return time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
+	case 5:
+		return time.Time{}.In(time.FixedZone("X", 3600)) // zero instant, not the zero struct
+	case 6:
+		return time.Unix(int64(f.uint64()%4e9), int64(f.byte())).UTC()
+	}
+	if f.bad {
+		return time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC) // fails
+	}
+	return time.Date(0, 1, 1, 0, 0, 0, 0, time.FixedZone("", 23*3600+59*60))
+}
+
+var timeType, documentType = reflect.TypeFor[time.Time](), reflect.TypeFor[Document]()
+
+func (f *filler) fill(v reflect.Value) {
+	if v.Type() == timeType {
+		v.Set(reflect.ValueOf(f.time()))
+		return
+	}
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString(f.string())
+	case reflect.Bool:
+		v.SetBool(f.byte()&1 != 0)
+	case reflect.Int, reflect.Int64:
+		switch c := f.byte(); {
+		case c < 128:
+			v.SetInt(int64(c % 8))
+		case c < 160:
+			v.SetInt(-int64(c))
+		default:
+			v.SetInt(int64(f.uint64()))
+		}
+	case reflect.Uint8, reflect.Uint16:
+		c := f.byte()
+		switch {
+		case c < 200 || !f.bad && v.Kind() == reflect.Uint8 && c < 240:
+			v.SetUint(uint64(c % 6)) // the enums' common values
+		case v.Kind() == reflect.Uint16:
+			v.SetUint(uint64(c) << (c % 9))
+		default:
+			v.SetUint(uint64(c))
+		}
+	case reflect.Float64:
+		v.SetFloat(f.float())
+	case reflect.Pointer:
+		if f.byte()%3 == 0 || f.depth > 3 {
+			return
+		}
+		p := reflect.New(v.Type().Elem())
+		f.depth++
+		f.fill(p.Elem())
+		f.depth--
+		v.Set(p)
+	case reflect.Slice:
+		c := f.byte()
+		if c%5 == 0 {
+			return // nil
+		}
+		n := int(c/5) % 4
+		if f.depth > 3 {
+			n = 0
+		}
+		s := reflect.MakeSlice(v.Type(), n, n)
+		f.depth++
+		for i := range n {
+			f.fill(s.Index(i))
+		}
+		f.depth--
+		v.Set(s)
+	case reflect.Map:
+		c := f.byte()
+		if c%4 == 0 {
+			return // nil
+		}
+		m := reflect.MakeMapWithSize(v.Type(), 0)
+		for range int(c/4) % 6 {
+			k := reflect.New(v.Type().Key()).Elem()
+			e := reflect.New(v.Type().Elem()).Elem()
+			f.fill(k)
+			f.fill(e)
+			m.SetMapIndex(k, e)
+		}
+		v.Set(m)
+	case reflect.Struct:
+		// A struct left zero, or with all but one field zero, tests
+		// omitzero.
+		switch c := f.byte(); {
+		case c%7 == 0 && v.Type() != documentType:
+			return
+		case c%7 == 1:
+			i := int(c/7) % v.NumField()
+			if v.Type().Field(i).IsExported() {
+				f.fill(v.Field(i))
+			}
+			return
+		}
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				f.fill(v.Field(i))
+			}
+		}
+	default:
+		panic("filler: no rule for " + v.Type().String())
+	}
+}
+
+// validish makes most generated documents encodable: an unset kind or
+// severity makes encoding/json fail, and the tests would then compare
+// only that both fail.
+func validish(d *Document, keepBad bool) {
+	if keepBad {
+		return
+	}
+	for i := range d.Parts {
+		p := &d.Parts[i]
+		if p.Kind == PartInvalid || p.Kind >= partEnd {
+			p.Kind = PartPage
+		}
+		for j := range p.Blocks {
+			b := &p.Blocks[j]
+			if b.Kind == KindInvalid || b.Kind >= kindEnd {
+				b.Kind = KindParagraph
+			}
+			if b.Table != nil {
+				for k := range b.Table.Cells {
+					if b.Table.Cells[k].Type >= cellEnd {
+						b.Table.Cells[k].Type = CellText
+					}
+				}
+			}
+		}
+		for j := range p.Warnings {
+			if p.Warnings[j].Severity == SeverityInvalid {
+				p.Warnings[j].Severity = SeverityInfo
+			}
+		}
+	}
+	for j := range d.Warnings {
+		if d.Warnings[j].Severity == SeverityInvalid {
+			d.Warnings[j].Severity = SeverityError
+		}
+	}
+	for _, c := range d.Children {
+		if c != nil {
+			validish(c, false)
+		}
+	}
+}
+
+func fillDocument(data []byte) *Document {
+	f := &filler{data: data}
+	f.bad = f.byte()%8 == 0
+	d := new(Document)
+	f.fill(reflect.ValueOf(d).Elem())
+	validish(d, f.bad)
+	return d
+}
+
+func TestJSONMatchesEncodingJSON(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	n := 3000
+	if testing.Short() {
+		n = 300
+	}
+	data := make([]byte, 600)
+	for range n {
+		for i := range data {
+			data[i] = byte(rng.Uint32())
+		}
+		checkJSON(t, fillDocument(data))
+	}
+}
+
+func TestJSONEdgeCases(t *testing.T) {
+	big := strings.Repeat("<a href=\"x\">\u00e9\u2028</a>\t", 2000)
+	table := &Table{HeaderRows: 1, Rows: [][]string{{"a", "<b>"}, nil, {}, {"\xff", "\u2029"}},
+		Merges: []Merge{{0, 0, 1, 2}}, Display: []DisplayCells{{Row: 1, RowSpan: 1, ColSpan: 1}},
+		Cells:   []CellDetail{{Row: 1, Col: 1, Href: "#x", Formula: "SUM(A1:A2)", Type: CellNumber, Value: "3.0"}},
+		RowLocs: []Location{{}, {BBox: Rect{1, 2, 3, 4}}, {Offset: 9, Length: 2}, {Anchor: "r3"}}}
+	docs := []*Document{
+		New("txt"),
+		{},
+		{Parts: []Part{{Kind: PartBody, Number: 1}}},
+		{SchemaVersion: SchemaVersion, Metadata: Metadata{Authors: []string{}}, Parts: []Part{}},
+		{Metadata: Metadata{Extra: map[string]string{}}},
+		{Metadata: Metadata{Created: time.Time{}.In(time.FixedZone("X", 60))}},
+		{Metadata: Metadata{Title: big, Extra: map[string]string{"b": "2", "a": "1", "<": "&", "\xff": "x", "": ""},
+			Created: time.Date(2020, 1, 2, 3, 4, 5, 6, time.FixedZone("", 3600)), Encrypted: true}},
+		{Parts: []Part{{Kind: PartPage, Number: 1, Width: 612, Height: math.Copysign(0, -1), Display: DisplayHidden | 0x100,
+			Blocks: []Block{
+				{Kind: KindHeading, Level: 2, Text: big, Origin: OriginInferred, Marker: "1.",
+					Spans: []Span{{Start: 0, End: 3, Style: StyleBold | StyleSuper, Href: "<x>"}, {Start: 1, End: 2, Style: 0x80, Display: DisplayNoInk}},
+					Loc:   Location{BBox: Rect{X0: 1e-7, Y0: 1e21, X1: -0.000001, Y1: 123.456}}},
+				{Kind: KindTable, Table: table, Loc: Location{BBox: Rect{X0: math.Copysign(0, -1)}}},
+				{Kind: KindImage, Image: &Image{ID: "i1", MIME: "image/png", Width: 3, Height: 4, Data: []byte{0, 1, 2, 250}, Href: "a&b"}},
+				{Kind: KindImage, Image: &Image{}},
+				{Kind: KindThematicBreak, Origin: 7, Continued: true},
+				{Kind: KindUnknown, Attrs: map[string]string{"z": "", "a\u2028": "<"}},
+			},
+			Warnings: []Warning{{Code: "x", Severity: SeverityUnknown}, {Code: "y", Severity: 9, Message: "m"}}}},
+			Children: []*Document{nil, New("eml"), {Parts: nil}},
+			Outline:  []OutlineItem{{Title: "t", Level: 1, Part: 2, Y: 0.1}, {}},
+			Warnings: []Warning{{Code: WarnPartFailed, Severity: SeverityError}}},
+	}
+	for _, d := range docs {
+		checkJSON(t, d)
+	}
+	// Documents encoding/json refuses: the same errors here.
+	bad := []*Document{
+		{Parts: []Part{{}}},
+		{Parts: []Part{{Kind: PartBody, Blocks: []Block{{}}}}},
+		{Parts: []Part{{Kind: PartBody, Blocks: []Block{{Kind: kindEnd}}}}},
+		{Parts: []Part{{Kind: partEnd}}},
+		{Warnings: []Warning{{Code: "x"}}},
+		{Parts: []Part{{Kind: PartBody, Width: math.NaN()}}},
+		{Outline: []OutlineItem{{Y: math.Inf(-1)}}},
+		{Parts: []Part{{Kind: PartBody, Blocks: []Block{{Kind: KindTable, Table: &Table{Cells: []CellDetail{{Type: cellEnd}}}}}}}},
+		{Parts: []Part{{Kind: PartBody, Blocks: []Block{{Kind: KindParagraph, Loc: Location{BBox: Rect{Y1: math.NaN()}}}}}}},
+		{Metadata: Metadata{Modified: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}},
+		{Children: []*Document{{Parts: []Part{{}}}}},
+	}
+	for i, d := range bad {
+		if _, err := json.Marshal(d); err == nil {
+			t.Fatalf("bad document %d: encoding/json writes it", i)
+		}
+		checkJSON(t, d)
+		if out, err := d.AppendJSON([]byte("keep"), nil); err == nil || string(out) != "keep" {
+			t.Errorf("bad document %d: AppendJSON gives %q, %v", i, out, err)
+		}
+	}
+}
+
+// TestJSONCycle: a document among its own children is refused, as
+// encoding/json refuses it, rather than written until the stack runs
+// out.
+func TestJSONCycle(t *testing.T) {
+	d := New("eml")
+	d.Children = []*Document{d}
+	if _, err := json.Marshal(d); err == nil {
+		t.Fatal("encoding/json wrote a cycle")
+	}
+	if _, err := d.AppendJSON(nil, nil); err == nil {
+		t.Fatal("a cycle was written")
+	}
+	// Deep but with no cycle: written whole.
+	top := New("eml")
+	at := top
+	for range jsonCycleDepth + 50 {
+		c := New("eml")
+		at.Children = []*Document{c}
+		at = c
+	}
+	got, err := top.AppendJSON(nil, nil)
+	want, werr := json.Marshal(top)
+	if err != nil || werr != nil || !bytes.Equal(got, want) {
+		t.Fatalf("deep document: %v, %v", err, werr)
+	}
+	// encoding/json built on encoding/json/v2 nests at most 10,000 deep:
+	// a chain of 4,999 children is written, one of 5,000 is not.
+	for _, n := range []int{4999, 5000} {
+		top := New("eml")
+		at := top
+		for range n {
+			c := New("eml")
+			at.Children = []*Document{c}
+			at = c
+		}
+		for _, o := range []JSONOptions{{}, {Indent: "  "}} {
+			want, werr := refEncode(top, o)
+			got, err := top.AppendJSON(nil, &o)
+			if (err != nil) != (werr != nil) || err == nil && !bytes.Equal(got, want) {
+				t.Fatalf("%d deep, %+v: error %v, encoding/json %v", n, o, err, werr)
+			}
+		}
+	}
+}
+
+// TestJSONError: an error names what encoding/json would name.
+func TestJSONError(t *testing.T) {
+	d := &Document{Parts: []Part{{Kind: PartBody, Blocks: []Block{{}}}}}
+	_, err := d.AppendJSON(nil, nil)
+	var me *json.MarshalerError
+	if err == nil || !strings.Contains(err.Error(), "cannot marshal block kind 0") || !errorsAs(err, &me) {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func errorsAs(err error, target **json.MarshalerError) bool {
+	e, ok := err.(*json.MarshalerError)
+	if ok {
+		*target = e
+	}
+	return ok
+}
+
+// FuzzJSONMatchesEncodingJSON builds a document of any shape from the
+// input and compares what is written for it with what encoding/json
+// writes.
+func FuzzJSONMatchesEncodingJSON(f *testing.F) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	for range 20 {
+		data := make([]byte, 400)
+		for i := range data {
+			data[i] = byte(rng.Uint32())
+		}
+		f.Add(data)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		checkJSON(t, fillDocument(data))
+	})
+}
+
+// TestJSONAllocations: writing a document into a buffer large enough
+// allocates nothing.
+func TestJSONAllocations(t *testing.T) {
+	d := New("pdf")
+	d.Metadata = Metadata{Title: "T", Extra: map[string]string{"producer": "p", "creator": "c"},
+		Created: time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)}
+	d.Parts = []Part{{Kind: PartPage, Number: 1, Width: 612, Height: 792, Blocks: []Block{
+		{Kind: KindParagraph, Text: "caf\u00e9 <b>", Loc: Location{BBox: Rect{1.5, 2, 3, 4}},
+			Spans: []Span{{Start: 0, End: 3, Style: StyleBold}}, Attrs: map[string]string{"a": "b"}},
+		{Kind: KindTable, Table: &Table{Rows: [][]string{{"a", "b"}}}},
+	}}}
+	buf := make([]byte, 0, 4096)
+	for _, o := range jsonCases {
+		if n := testing.AllocsPerRun(100, func() { d.AppendJSON(buf[:0], &o) }); n != 0 {
+			t.Errorf("%+v: %v allocations", o, n)
+		}
+	}
+}
+
+// TestJSONStringBytes: every byte value, at every place in the eight
+// bytes the writer looks at together, alone and next to others, is
+// written as encoding/json writes it.
+func TestJSONStringBytes(t *testing.T) {
+	var texts []string
+	for c := range 256 {
+		for at := range 17 {
+			s := []byte("abcdefghijklmnopq")
+			s[at] = byte(c)
+			texts = append(texts, string(s), string(s[:at+1]))
+			if at+2 <= len(s) {
+				// A character of two and of three bytes that the window cuts.
+				s2 := append([]byte(nil), s...)
+				s2[at], s2[at+1] = 0xc3, 0xa9
+				texts = append(texts, string(s2))
+				if at+3 <= len(s) {
+					s2[at], s2[at+1], s2[at+2] = 0xe2, 0x80, byte(0xa8+c%2)
+					texts = append(texts, string(s2))
+				}
+			}
+		}
+	}
+	for _, html := range []bool{false, true} {
+		o := &JSONOptions{EscapeHTML: html}
+		for _, s := range texts {
+			b := &Block{Kind: KindParagraph, Text: s}
+			got, err := b.AppendJSON(nil, o)
+			want, werr := refEncode(b, *o)
+			if err != nil || werr != nil || !bytes.Equal(got, want) {
+				t.Fatalf("%q (html %v): got %q, want %q", s, html, got, want)
+			}
+		}
+	}
+}
+
+// TestAppendText: each enum's AppendText appends what its MarshalText
+// returns, and fails where it fails.
+func TestAppendText(t *testing.T) {
+	type appender interface {
+		MarshalText() ([]byte, error)
+		AppendText([]byte) ([]byte, error)
+	}
+	var values []appender
+	for i := range 256 {
+		values = append(values, Kind(i), PartKind(i), Origin(i), Severity(i), Style(i), CellType(i))
+	}
+	for i := range 1 << 16 {
+		values = append(values, Display(i))
+	}
+	for _, v := range values {
+		want, werr := v.MarshalText()
+		got, err := v.AppendText([]byte("x"))
+		if (err != nil) != (werr != nil) {
+			t.Fatalf("%T %v: error %v, MarshalText %v", v, v, err, werr)
+		}
+		if err != nil {
+			if string(got) != "x" {
+				t.Fatalf("%T %v: %q on error", v, v, got)
+			}
+			continue
+		}
+		if string(got) != "x"+string(want) {
+			t.Fatalf("%T %v: %q, MarshalText %q", v, v, got, want)
+		}
+	}
+}

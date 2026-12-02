@@ -144,7 +144,20 @@ if err := doc.Validate(); err != nil { t.Fatal(err) }
 
 `parts`, `blocks` and `rows` are always arrays, `[]` when empty and never `null`, so a consumer can iterate them without a nil check on a failed page or an unextracted child.
 
-The model has no custom JSON marshalers, which keeps encoding at the full speed of `encoding/json`. The guarantee comes from the lists never being nil: `New` creates an empty parts list, `part.Finish()` makes an empty blocks list, and a table has at least one row and one column. `Validate` rejects a nil list.
+The model has no custom JSON marshalers: `encoding/json` checks again, byte by byte, whatever a `MarshalJSON` returns, which would make `json.Marshal` and `json.Encoder` slower than they are without one. The guarantee comes from the lists never being nil: `New` creates an empty parts list, `part.Finish()` makes an empty blocks list, and a table has at least one row and one column. `Validate` rejects a nil list.
+
+`Document.AppendJSON(dst, opts)` (and `Part.AppendJSON`, `Block.AppendJSON`, for a command that writes a document a part or a block at a time) writes the bytes `encoding/json` writes, faster: no reflection, and no allocation once `dst` has room. `JSONOptions` says how: `EscapeHTML` as `json.Encoder.SetEscapeHTML(true)` (what `json.Marshal` does), `Prefix` and `Indent` as `json.Encoder.SetIndent`. The zero options, or nil, give what a `json.Encoder` writes after `SetEscapeHTML(false)`, as the commands of the series write, without the newline `Encode` adds:
+
+```go
+opts := &gofastcore.JSONOptions{Indent: "  "} // as SetEscapeHTML(false) and SetIndent("", "  ")
+buf, err := doc.AppendJSON(buf[:0], opts)
+if err != nil {
+	return err
+}
+_, err = out.Write(append(buf, '\n'))
+```
+
+The bytes are those of the `encoding/json` the program is built with. Its two implementations differ on two points, and the writer follows the one built in, by the same build setting (the `jsonv2` experiment, on by default in the Go 1.27 toolchain): a byte that is not UTF-8 is written `\ufffd` by the first implementation and as U+FFFD itself by the one built on `encoding/json/v2`; and the first fails past 10,000 levels of nesting only where it indents, the second always. Tests compare the writer with `encoding/json`, under both, on generated documents of every shape.
 
 ### Coordinates
 

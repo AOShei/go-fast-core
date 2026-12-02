@@ -2,6 +2,67 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **`Document.AppendJSON`, `Part.AppendJSON`, `Block.AppendJSON` and
+  `JSONOptions`: the document's JSON written by hand** (README, JSON).
+  The bytes are those `encoding/json` writes for the same value and
+  options, byte for byte: HTML escaping or not, indentation with any
+  prefix and indent, omitempty and omitzero, map keys in order, numbers,
+  times, U+2028 and U+2029, bytes that are not UTF-8, and the errors
+  (nothing written) for documents `encoding/json` refuses. Where the two
+  implementations of `encoding/json` differ, it follows the one the
+  program is built with (README). Nil options give what the series'
+  commands write: a `json.Encoder` after `SetEscapeHTML(false)`. Nothing
+  changes for a caller that keeps `encoding/json`; to get the speed, a
+  command calls `AppendJSON` in place of `json.Encoder.Encode`. Measured
+  with Go 1.27.3 (whose `encoding/json` is built on `encoding/json/v2`),
+  in instructions, best of 12 passes, against `json.Encoder` with
+  `SetEscapeHTML(false)` as the commands use it:
+  - Encoding alone, on one line, documents extracted from the shared
+    corpus and the bench sets: structured data (go-fast-html JSON, JSONL
+    and YAML, 173 files) -52.8%; Word (283 docx) -70.3%; email (eml,
+    mbox, msg, 155) -69.5%; HTML and Markdown (129) -74.3%; XML (1,242)
+    -68.3%; PDF (324) -68.9%; Excel (167 xlsx) -69.9%; the corpus's
+    other formats (836) -63.6%; all 3,309 documents -66.9%. Indented
+    (`Indent: "  "`): -53.9% to -73.9% by batch, -63.6% in all.
+    Allocations: from 5.4 million (1.24 GB) to 900 (0.5 MB) over the
+    batches, when the caller reuses its buffer. Built without the
+    `jsonv2` experiment (as Go 1.25 builds), against that
+    `encoding/json`: -48.4% to -71.2%, -61.3% in all.
+  - The whole command (`gofast -j 1` over each batch, every instruction
+    of the process; its JSON written with `AppendJSON` into a buffer it
+    keeps): structured data -16.0%, Word -10.2%, email -18.8%, HTML
+    -25.8%, XML -33.9%, PDF -7.7%, Excel -15.1%, other formats -11.8%;
+    -18.2% in all. Peak resident memory, least of three runs: from 3.9
+    MiB more (Excel) to 9.4 MiB less (other formats), where one build's
+    runs differ by up to 18 MiB. The buffer a command keeps is as large
+    as the JSON of its largest document; whether to keep it, or take a
+    new one for each document, is the command's choice.
+- **`AppendText` on `Kind`, `PartKind`, `Origin`, `Severity`, `Style`,
+  `Display` and `CellType`** (`encoding.TextAppender`): what `MarshalText`
+  returns, appended with no allocation. `encoding/json` built on
+  `encoding/json/v2` (Go 1.27) calls it: a program that keeps
+  `json.Encoder` for a document runs 0.3% to 2.5% fewer instructions by
+  batch (1.4% in all) and allocates 25% fewer times (from 5.4 to 4.1
+  million over the batches above; 98% fewer for Excel). The first
+  implementation (Go 1.25) does not call it: no change there.
+  `AppendJSON` uses it.
+- **How the bytes were checked.** Tests compare `AppendJSON` with
+  `encoding/json` on documents of every shape built from random bytes
+  by reflection (every field of every type, nil and empty lists, enums
+  out of range, numbers at the edges of their formats, strings with
+  characters that are escaped or replaced), with five option sets, under
+  both implementations of `encoding/json`; `FuzzJSONMatchesEncodingJSON`
+  does the same from the fuzzer's input. Over real documents, the 14,485
+  that the batches above and the rest of the shared corpus's XML give
+  were written by both, on one line and indented, with and without HTML
+  escaping, under both implementations: the same bytes every time.
+- The model still has no `MarshalJSON`: `encoding/json` checks every
+  byte a `MarshalJSON` returns again, and with one, `json.Encoder` ran
+  70% to 85% more instructions than without (measured: structured data,
+  Word, email), so `json.Marshal` stays as it was.
+
 ## v0.2.3 (schema 0.3)
 
 - **`Document.Remarks`, `Remarks` and `PointToGofast`, for the

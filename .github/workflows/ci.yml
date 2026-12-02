@@ -85,6 +85,7 @@ jobs:
       matrix:
         target:
           - . FuzzDocumentJSON
+          - . FuzzJSONMatchesEncodingJSON
           - ./numfmt FuzzNumFmt
           - ./numfmt FuzzWhole
           - ./numfmt FuzzCache
