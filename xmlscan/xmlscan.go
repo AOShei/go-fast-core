@@ -419,9 +419,12 @@ type Scanner struct {
 	slots     map[string]int32 // prefix -> index in heads
 	heads     []int32          // per prefix: its innermost binding, or -1
 	freeSlots []int32          // slots of heads no prefix in scope uses
-	// The last prefix resolved and its binding, while the bindings in
-	// scope are those of generation gen: a document's elements and
-	// attributes mostly share one prefix, which then costs no lookup.
+	// The prefixes resolved last and their bindings, while the bindings
+	// in scope are those of the generation kept with each: a document's
+	// elements and attributes mostly use a few prefixes, which then cost
+	// no lookup. known holds prefixes of up to knownBytes bytes, in the
+	// place a hash of the prefix gives; lastPrefix the last longer one.
+	known      [knownPrefixes]knownPrefix
 	lastPrefix []byte
 	lastBind   int32
 	lastGen    uint64
@@ -2338,12 +2341,41 @@ func (s *Scanner) resolveBind(prefix []byte, element bool) int32 {
 	if len(prefix) == 0 && !element {
 		return bindNone
 	}
-	if s.lastGen == s.gen && s.lastPrefix != nil && string(s.lastPrefix) == string(prefix) {
-		return s.lastBind
+	n := len(prefix)
+	if n > knownBytes {
+		if s.lastGen == s.gen && s.lastPrefix != nil && string(s.lastPrefix) == string(prefix) {
+			return s.lastBind
+		}
+		b := s.lookupBind(prefix)
+		s.lastPrefix, s.lastBind, s.lastGen = append(s.lastPrefix[:0], prefix...), b, s.gen
+		return b
+	}
+	k := &s.known[0]
+	if n > 0 {
+		k = &s.known[(n+int(prefix[0])+int(prefix[n-1]))%knownPrefixes]
+	}
+	if k.gen == s.gen && int(k.n) == n+1 && string(k.prefix[:n]) == string(prefix) {
+		return k.bind
 	}
 	b := s.lookupBind(prefix)
-	s.lastPrefix, s.lastBind, s.lastGen = append(s.lastPrefix[:0], prefix...), b, s.gen
+	k.gen, k.bind, k.n = s.gen, b, uint8(n+1)
+	copy(k.prefix[:], prefix)
 	return b
+}
+
+const (
+	knownPrefixes = 8  // the prefixes resolveBind keeps the binding of
+	knownBytes    = 16 // the longest prefix kept among them
+)
+
+// knownPrefix is a prefix resolved, its binding, and the generation of
+// the bindings in scope then. n is the prefix's length plus one, zero for
+// a place that holds none.
+type knownPrefix struct {
+	gen    uint64
+	bind   int32
+	n      uint8
+	prefix [knownBytes]byte
 }
 
 // lookupBind is resolveBind without the last answer kept.
@@ -2447,10 +2479,19 @@ func (s *Scanner) attrPrefix(a *attr) []byte {
 // AttrURIAt; with Recover its namespace is SpaceUnknown. The value has references decoded, is
 // valid UTF-8 as Text is, and is good until the next call to Next.
 func (s *Scanner) Attr(space Space, local string) ([]byte, bool) {
-	for i := range s.attrs {
-		a := &s.attrs[i]
+	attrs := s.attrs
+	for i := range attrs {
+		a := &attrs[i]
 		if !s.localIs(a, local) {
 			continue
+		}
+		if a.colon < 0 {
+			// No prefix, the usual case: no namespace, and nothing to
+			// look up.
+			if space != NoSpace {
+				continue
+			}
+			return s.attrValue(i), true
 		}
 		b, ok := s.attrBind(a)
 		if !ok {

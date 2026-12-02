@@ -97,6 +97,8 @@ jobs:
           - ./inflate FuzzRawReader
           - ./inflate FuzzReaderInputOffset
           - ./inflate FuzzGzipReader
+          - ./inflate FuzzBuild
+          - ./inflate FuzzCompressed
           - ./charset FuzzCharset
           - ./charset FuzzDoubleByte
           - ./charset FuzzPiecesAgree
