@@ -158,6 +158,21 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   JSON of every document of the batches, held-out files of the shared
   corpus run and counted, not opened) from v0.2.3 and from these
   changes.
+- **`rfc822.Base64Checked`: base64 decoded and checked for damage in
+  one pass.** It returns what `rfc822.Base64` returns (the same bytes,
+  with the same capacity) and what `rfc822.Base64Bad` says (anything but
+  the alphabet, padding and whitespace, after the first "=" too), so
+  that go-fast-email can drop its own copy of the two (`decodeBase64`)
+  and a caller that wants both reads the input once. `Base64` now runs
+  the same loop and gives the same bytes; `Base64Bad` is unchanged.
+  Tests hold both to `Base64` as it was and to `Base64Bad`, on chosen,
+  long and random inputs, and `FuzzBody` does the same on the fuzzer's.
+  Measured with the processor's instruction counter, in-process, one
+  thread, base and head in turns, best of four, on MIME base64 (76
+  characters a line, CRLF): 20 bodies of 300 bytes to 2 MB, `Base64` and
+  `Base64Bad` as two calls -29.1% as one `Base64Checked`; `Base64`
+  alone -7.6%. On 2,000 short values (3 to 200 bytes before encoding):
+  -25.2% and -6.3%.
 
 ## v0.2.3 (schema 0.3)
 
