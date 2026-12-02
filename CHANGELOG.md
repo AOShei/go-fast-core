@@ -7,18 +7,18 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 - **`Document.AppendJSON`, `Part.AppendJSON`, `Block.AppendJSON` and
   `JSONOptions`: the document's JSON written by hand** (README, JSON).
   The bytes are those `encoding/json` writes for the same value and
-  options, byte for byte: HTML escaping or not, indentation with any
+  options, byte for byte (Go 1.27's `encoding/json`, on every toolchain:
+  see the next entry): HTML escaping or not, indentation with any
   prefix and indent, omitempty and omitzero, map keys in order, numbers,
   times, U+2028 and U+2029, bytes that are not UTF-8, and the errors
-  (nothing written) for documents `encoding/json` refuses. Where the two
-  implementations of `encoding/json` differ, it follows the one the
-  program is built with (README). Nil options give what the series'
-  commands write: a `json.Encoder` after `SetEscapeHTML(false)`. Nothing
-  changes for a caller that keeps `encoding/json`; to get the speed, a
-  command calls `AppendJSON` in place of `json.Encoder.Encode`. Measured
-  with Go 1.27.3 (whose `encoding/json` is built on `encoding/json/v2`),
-  in instructions, best of 12 passes, against `json.Encoder` with
-  `SetEscapeHTML(false)` as the commands use it:
+  (nothing written) for documents `encoding/json` refuses. Nil options
+  give what the series' commands write: a `json.Encoder` after
+  `SetEscapeHTML(false)`. Nothing changes for a caller that keeps
+  `encoding/json`; to get the speed, a command calls `AppendJSON` in
+  place of `json.Encoder.Encode`. Measured with Go 1.27.3 (whose
+  `encoding/json` is built on `encoding/json/v2`), in instructions, best
+  of 12 passes, against `json.Encoder` with `SetEscapeHTML(false)` as
+  the commands use it:
   - Encoding alone, on one line, documents extracted from the shared
     corpus and the bench sets: structured data (go-fast-html JSON, JSONL
     and YAML, 173 files) -52.8%; Word (283 docx) -70.3%; email (eml,
@@ -39,6 +39,20 @@ The module version is the Go module's tag. The schema version is the `schema_ver
     runs differ by up to 18 MiB. The buffer a command keeps is as large
     as the JSON of its largest document; whether to keep it, or take a
     new one for each document, is the command's choice.
+- **One form whatever the toolchain.** The bytes are those
+  `encoding/json` writes in Go 1.27 (built on `encoding/json/v2`), on
+  every toolchain, so that a document's JSON does not depend on who
+  built the program. Built with Go 1.27, `AppendJSON` writes exactly
+  what `json.Encoder` writes. Built with Go 1.25 or 1.26 (or Go 1.27
+  with `GOEXPERIMENT=nojsonv2`), whose `encoding/json` is the first
+  implementation, a command that moves from `json.Encoder` to
+  `AppendJSON` sees two changes, and only these: a byte that is not
+  UTF-8 in a string is written as U+FFFD itself, in UTF-8 (the bytes
+  `EF BF BD`), not as the six characters `\ufffd` (a JSON reader gets the same
+  string from both); and a document nested deeper than 10,000 objects
+  and arrays (a chain of about 5,000 children) is refused on one line
+  too, as it is when indented. Everything else is the same bytes
+  (README, JSON).
 - **`AppendText` on `Kind`, `PartKind`, `Origin`, `Severity`, `Style`,
   `Display` and `CellType`** (`encoding.TextAppender`): what `MarshalText`
   returns, appended with no allocation. `encoding/json` built on
@@ -53,11 +67,18 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   by reflection (every field of every type, nil and empty lists, enums
   out of range, numbers at the edges of their formats, strings with
   characters that are escaped or replaced), with five option sets, under
-  both implementations of `encoding/json`; `FuzzJSONMatchesEncodingJSON`
-  does the same from the fuzzer's input. Over real documents, the 14,485
-  that the batches above and the rest of the shared corpus's XML give
-  were written by both, on one line and indented, with and without HTML
-  escaping, under both implementations: the same bytes every time.
+  both implementations of `encoding/json` (under the first, its output
+  brought to the Go 1.27 form: each `\ufffd` escape, which it writes only
+  for a byte that is not UTF-8, as U+FFFD); `FuzzJSONMatchesEncodingJSON`
+  does the same from the fuzzer's input. `TestJSONInvalidUTF8` and
+  `TestJSONDepth` check the two points where the implementations differ.
+  Over real documents, the 14,485 that the batches above and the rest of
+  the shared corpus's XML give were written by both, on one line and
+  indented, with and without HTML escaping, under both implementations:
+  the same bytes every time. (That was while the writer followed the
+  implementation built in. Now, built with Go 1.25 or 1.26, a byte that
+  is not UTF-8 is written as above; the depth does not come into it, as
+  the Go 1.27 build wrote every one of them.)
 - The model still has no `MarshalJSON`: `encoding/json` checks every
   byte a `MarshalJSON` returns again, and with one, `json.Encoder` ran
   70% to 85% more instructions than without (measured: structured data,
