@@ -173,6 +173,26 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   `Base64Bad` as two calls -29.1% as one `Base64Checked`; `Base64`
   alone -7.6%. On 2,000 short values (3 to 200 bytes before encoding):
   -25.2% and -6.3%.
+- **`charset.PageDecoder.ASCII`: runs of ASCII with no call per byte.**
+  `ASCII(cp)` reports whether a byte from 0x00 to 0x7F of code page
+  `cp`, given to `Byte` now, would come back at once as itself and leave
+  the decoder as it was: no character half read, and a code page that
+  reads ASCII as ASCII whatever came before (all but UTF-16 and
+  ISO-2022-JP). While it holds, a caller such as go-fast-rtf appends the
+  bytes itself and calls `Byte` only for the others, with exactly the
+  output `Byte` alone gives. Where `cp` is not the code page of the byte
+  before, it changes to it as `Byte` would, unless a character is half
+  read (`Byte` would emit that first: `ASCII` reports false and leaves
+  it to `Byte`). `Byte` is unchanged. `TestPageDecoderASCII` and
+  `FuzzPageDecoderASCII` hold a decoder that skips `Byte` where `ASCII`
+  allows to one given every byte, over 17 code pages (single-byte,
+  double-byte, UTF-8, UTF-16, ISO-2022-JP, Symbol, ones not decoded
+  here), their changes, flushes and characters half read. Measured in a
+  copy of go-fast-rtf whose text loop uses it (the change itself is
+  go-fast-rtf's to make): the same JSON for each of the 1,250 RTF files
+  of its bench set and the 70 of the corpus's dev set, and with the
+  instruction counter, library only, one thread, base and head in turns,
+  best of four: bench set -1.8%; dev set -1.4%.
 
 ## v0.2.3 (schema 0.3)
 

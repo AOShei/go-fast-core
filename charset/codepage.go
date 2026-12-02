@@ -130,17 +130,7 @@ func (p *PageDecoder) Byte(cp int, b byte, emit func(r rune, ok bool)) {
 	}
 	if !p.set || cp != p.cp {
 		p.Flush(emit)
-		enc, ok := CodePage(cp)
-		p.cp, p.known, p.set = cp, ok, true
-		p.d.Reset(enc)
-		p.single = nil
-		if ok {
-			if enc == Windows1252 {
-				p.single = &cp1252 // its undefined bytes are the C1 controls win1252 gives them
-			} else {
-				p.single = enc.single()
-			}
-		}
+		p.use(cp)
 	}
 	switch {
 	case p.known:
@@ -152,6 +142,43 @@ func (p *PageDecoder) Byte(cp int, b byte, emit func(r rune, ok bool)) {
 	default:
 		emit(0xFFFD, false)
 	}
+}
+
+// use makes cp the code page of the bytes to come, from the start of a
+// stream.
+func (p *PageDecoder) use(cp int) {
+	enc, ok := CodePage(cp)
+	p.cp, p.known, p.set = cp, ok, true
+	p.d.Reset(enc)
+	p.single = nil
+	if ok {
+		if enc == Windows1252 {
+			p.single = &cp1252 // its undefined bytes are the C1 controls win1252 gives them
+		} else {
+			p.single = enc.single()
+		}
+	}
+}
+
+// ASCII reports whether a byte from 0x00 to 0x7F of code page cp, given
+// to Byte now, would be emitted at once as itself, with ok true, and
+// leave the decoder as it was: no character is half read, and cp reads
+// ASCII as ASCII whatever came before (every code page but UTF-16 and
+// ISO-2022-JP; one not decoded here, Symbol among them, gives its ASCII
+// bytes as they are). While it holds, a caller may
+// append a run of such bytes itself, with no call for each, and have
+// exactly what Byte would give; at the first other byte it goes back to
+// Byte. Where cp is not the code page of the byte before, ASCII changes
+// to it as Byte would, unless a character is half read: Byte would then
+// emit it first, and ASCII leaves that to Byte and reports false.
+func (p *PageDecoder) ASCII(cp int) bool {
+	if !p.set || cp != p.cp {
+		if p.known && p.d.n > 0 {
+			return false
+		}
+		p.use(cp)
+	}
+	return !p.known || p.d.n == 0 && byteWise(p.d.enc)
 }
 
 // Flush ends a run of bytes: a character half read is not a character.

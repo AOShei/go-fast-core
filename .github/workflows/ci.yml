@@ -102,6 +102,7 @@ jobs:
           - ./charset FuzzCharset
           - ./charset FuzzDoubleByte
           - ./charset FuzzPiecesAgree
+          - ./charset FuzzPageDecoderASCII
           - ./xmlscan FuzzXML
           - ./xmlscan FuzzXMLScanner
           - ./xmlscan FuzzSkip
