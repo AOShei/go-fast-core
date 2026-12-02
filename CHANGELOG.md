@@ -2,6 +2,11 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased (schema 0.4)
+
+- **`Block.Language`: a code block's language is a field of the block, `"language"` in JSON, where it was `Attrs["language"]`** (schema 0.4). Six libraries set it (html, odf, msbin, ooxml, pdf, xml), and `Attrs` says to prefer a real field once two formats need a key. A block that has no other attribute now has no `attrs` map: on html's structured data (a JSON file of 20,000 members) building the map was about 5% of the time and two of the three allocations per block, and writing it another 5.5%. The renderers read the field. `Validate` rejects `Attrs["language"]`, so the old form cannot come back, and a language on any block other than code.
+- **Breaking:** the constant `AttrLanguage` is removed; set `Block.Language`. Readers of the JSON read `language` on the block instead of `attrs.language`.
+
 ## v0.2.5 (schema 0.3)
 
 - **`AppendJSONString(dst, s, opts)`: one string written as `AppendJSON` writes the strings of the model** (README, JSON): a byte that is not UTF-8 as U+FFFD, U+2028 and U+2029 escaped, HTML escaped where `opts.EscapeHTML` says, on every toolchain. A command that writes the cells of a table itself (ooxml, msbin) uses it so that a whole document is in one form, where `encoding/json` built by Go 1.26 would write `\ufffd` in a cell and U+FFFD everywhere else.

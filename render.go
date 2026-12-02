@@ -441,7 +441,7 @@ func (r *renderer) markdown(b *Block, joined bool) {
 			fence += "`"
 		}
 		w.WriteString(fence)
-		w.WriteString(b.Attrs["language"])
+		w.WriteString(b.Language)
 		w.WriteByte('\n')
 		w.WriteString(b.Text)
 		if !strings.HasSuffix(b.Text, "\n") {

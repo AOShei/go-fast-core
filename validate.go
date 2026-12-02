@@ -16,8 +16,10 @@ import (
 // span with a style or link that starts or ends with white space. It
 // also checks
 // that Part.Finish was called on every part, that the lists consumers
-// iterate are not nil, and that every Attrs["stored"], note Attrs["type"]
-// and Attrs["role"] is one of the package's values.
+// iterate are not nil, that every Attrs["stored"], note Attrs["type"]
+// and Attrs["role"] is one of the package's values, and that only a code
+// block has a Language (and no block Attrs["language"], its schema 0.3
+// form).
 //
 // It is a check on producers. It walks the whole document, so call it from
 // tests rather than on the hot path, and it rejects the Unknown enum
@@ -226,7 +228,14 @@ func (v *validator) block(b *Block, bp string) {
 		v.bad("%s: %s block has empty text", bp, b.Kind)
 	}
 	v.words(bp+".marker", b.Marker)
+	v.text(bp+".language", b.Language)
+	if b.Language != "" && b.Kind != KindCode {
+		v.bad("%s: %s block has a language; only a code block has one", bp, b.Kind)
+	}
 	v.textMap(bp+".attrs", b.Attrs)
+	if _, ok := b.Attrs["language"]; ok {
+		v.bad("%s: Attrs[\"language\"] is Block.Language since schema 0.4", bp)
+	}
 	if s, ok := b.Attrs[AttrStored]; ok && !slices.Contains(storedKindNames, s) {
 		v.bad("%s: unknown stored kind %q", bp, s)
 	}

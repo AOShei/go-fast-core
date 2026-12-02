@@ -110,9 +110,13 @@ import (
 // severity info. Added: Image.Href, the stored kinds structured_data and
 // building_block.
 //
-// The schema version is not the module version: module v0.2.0 writes
-// schema 0.3.
-const SchemaVersion = "0.3"
+// 0.4 (module v0.3.0): a code block's language moved from
+// Attrs["language"] to Block.Language ("language" on the block), and
+// Validate rejects the attribute and a language on any other kind.
+//
+// The schema version is not the module version: module v0.3.0 writes
+// schema 0.4.
+const SchemaVersion = "0.4"
 
 // Document is the output of every go-fast-* extractor.
 type Document struct {
