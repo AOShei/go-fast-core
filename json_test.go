@@ -668,6 +668,37 @@ func TestJSONStringBytes(t *testing.T) {
 	}
 }
 
+// TestAppendJSONString: a string is written as encoding/json writes it
+// (in the form AppendJSON writes), with each set of options, and
+// appended to what dst holds, without allocating.
+func TestAppendJSONString(t *testing.T) {
+	texts := append([]string(nil), fillStrings...)
+	for c := range 256 {
+		texts = append(texts, string([]byte{byte(c)}), "abcdefgh"+string([]byte{byte(c)})+"ijklmnopq")
+	}
+	for _, o := range jsonCases {
+		for _, s := range texts {
+			want, err := refEncode(s, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := AppendJSONString([]byte("x"), s, &o); string(got) != "x"+string(want) {
+				t.Fatalf("%q (%+v): got %q, want x%q", s, o, got, want)
+			}
+		}
+	}
+	for _, s := range texts {
+		want, _ := refEncode(s, JSONOptions{})
+		if got := AppendJSONString(nil, s, nil); string(got) != string(want) {
+			t.Fatalf("%q (nil options): got %q, want %q", s, got, want)
+		}
+	}
+	buf := make([]byte, 0, 64)
+	if n := testing.AllocsPerRun(100, func() { AppendJSONString(buf[:0], "caf\u00e9 \xff", nil) }); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
 // TestAppendText: each enum's AppendText appends what its MarshalText
 // returns, and fails where it fails.
 func TestAppendText(t *testing.T) {

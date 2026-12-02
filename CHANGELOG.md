@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.2.5 (schema 0.3)
+
+- **`AppendJSONString(dst, s, opts)`: one string written as `AppendJSON` writes the strings of the model** (README, JSON): a byte that is not UTF-8 as U+FFFD, U+2028 and U+2029 escaped, HTML escaped where `opts.EscapeHTML` says, on every toolchain. A command that writes the cells of a table itself (ooxml, msbin) uses it so that a whole document is in one form, where `encoding/json` built by Go 1.26 would write `\ufffd` in a cell and U+FFFD everywhere else.
+
 ## v0.2.4 (schema 0.3)
 
 The tag v0.2.4 was made before this heading: its own copy of this file calls these changes Unreleased.
