@@ -58,7 +58,8 @@ func FuzzHeader(f *testing.F) {
 }
 
 // FuzzBody runs the multipart splitter and the transfer decoders on
-// arbitrary bytes.
+// arbitrary bytes; Base64 and Base64Checked give what they gave before
+// they shared a loop, and Base64Checked what Base64Bad says.
 func FuzzBody(f *testing.F) {
 	f.Add([]byte("pre\n--b\nx\n--b--\npost"), "b")
 	f.Add([]byte("=3D=\n=XY \r\naGVsbG8="), "")
@@ -66,6 +67,7 @@ func FuzzBody(f *testing.F) {
 		if len(Base64(data)) > len(data) || len(QuotedPrintable(data)) > len(data)+1 {
 			t.Fatal("decoding grew the input")
 		}
+		checkBase64(t, data)
 		if boundary == "" {
 			return
 		}

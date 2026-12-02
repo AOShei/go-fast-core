@@ -13,7 +13,53 @@ import (
 )
 
 // The JSON the model writes by hand (json.go) is compared here with what
-// encoding/json writes for it by reflection.
+// encoding/json writes for it by reflection. AppendJSON writes what
+// encoding/json built on encoding/json/v2 writes (Go 1.27), whatever the
+// toolchain; built with the first implementation (Go 1.25 and 1.26, or
+// GOEXPERIMENT=nojsonv2), the reference is first brought to that form
+// (refV2Form), and the two points where the implementations differ have
+// tests of their own: TestJSONInvalidUTF8 and TestJSONDepth.
+
+// refV1 says whether encoding/json is its first implementation, which
+// writes a byte that is not UTF-8 as the escape \ufffd.
+var refV1 = func() bool {
+	b, _ := json.Marshal("\xff")
+	return string(b) == `"\ufffd"`
+}()
+
+// refV2Form gives what encoding/json wrote in the form AppendJSON writes:
+// built with the first implementation, each escape \ufffd becomes U+FFFD
+// in UTF-8. That implementation writes U+FFFD itself in UTF-8 and the
+// escape only for a byte that is not UTF-8, so the escape stands for
+// exactly such a byte. (Past 10,000 levels of nesting it writes what is
+// refused here; the documents compared are never that deep.)
+func refV2Form(b []byte) []byte {
+	if !refV1 || !bytes.Contains(b, []byte(`\ufffd`)) {
+		return b
+	}
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] != '\\':
+			out = append(out, b[i])
+		case bytes.HasPrefix(b[i:], []byte(`\ufffd`)):
+			out = append(out, "\xef\xbf\xbd"...)
+			i += len(`\ufffd`) - 1
+		default:
+			// Another escape, kept whole: its second byte is never the
+			// start of one.
+			out = append(out, b[i], b[i+1])
+			i++
+		}
+	}
+	return out
+}
+
+// refMarshal is json.Marshal, in the form AppendJSON writes.
+func refMarshal(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	return refV2Form(b), err
+}
 
 // TestJSONNoMarshaler: encoding/json writes the model by reflection, as
 // the tests here compare with. A MarshalJSON or MarshalText on these
@@ -44,7 +90,7 @@ var jsonCases = []JSONOptions{
 }
 
 // refEncode writes v with a json.Encoder set as opts says, without the
-// newline Encode adds.
+// newline Encode adds, in the form AppendJSON writes (refV2Form).
 func refEncode(v any, opts JSONOptions) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -53,7 +99,7 @@ func refEncode(v any, opts JSONOptions) ([]byte, error) {
 	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	return refV2Form(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
 }
 
 // checkJSON compares what AppendJSON writes for d, and for its parts
@@ -84,7 +130,7 @@ func checkJSON(t *testing.T, d *Document) {
 		}
 		same("Document", o, got, gotErr, want, wantErr)
 	}
-	want, wantErr := json.Marshal(d)
+	want, wantErr := refMarshal(d)
 	got, gotErr := d.AppendJSON(nil, &JSONOptions{EscapeHTML: true})
 	same("json.Marshal", JSONOptions{EscapeHTML: true}, got, gotErr, want, wantErr)
 	want, wantErr = refEncode(d, JSONOptions{})
@@ -446,27 +492,90 @@ func TestJSONCycle(t *testing.T) {
 		at = c
 	}
 	got, err := top.AppendJSON(nil, nil)
-	want, werr := json.Marshal(top)
+	want, werr := refMarshal(top)
 	if err != nil || werr != nil || !bytes.Equal(got, want) {
 		t.Fatalf("deep document: %v, %v", err, werr)
 	}
-	// encoding/json built on encoding/json/v2 nests at most 10,000 deep:
-	// a chain of 4,999 children is written, one of 5,000 is not.
+}
+
+// chain is a document with a chain of n children, one inside the other:
+// 2n+1 levels of objects and arrays.
+func chain(n int) *Document {
+	top := New("eml")
+	at := top
+	for range n {
+		c := New("eml")
+		at.Children = []*Document{c}
+		at = c
+	}
+	return top
+}
+
+// TestJSONDepth: nesting deeper than 10,000 objects and arrays is
+// refused, indented or not, on every toolchain, as encoding/json built on
+// encoding/json/v2 refuses it: a chain of 4,999 children is written, one
+// of 5,000 is not. The first implementation of encoding/json refuses it
+// only where it indents.
+func TestJSONDepth(t *testing.T) {
+	opts := []JSONOptions{{}, {Indent: "  "}}
+	if testing.Short() {
+		// Indented, the JSON of so deep a chain is some 400 MB, and
+		// encoding/json's as much again: more than a 32-bit test run
+		// (GOARCH=386, short) has room for beside the other tests.
+		opts = opts[:1]
+	}
 	for _, n := range []int{4999, 5000} {
-		top := New("eml")
-		at := top
-		for range n {
-			c := New("eml")
-			at.Children = []*Document{c}
-			at = c
-		}
-		for _, o := range []JSONOptions{{}, {Indent: "  "}} {
+		top := chain(n)
+		for _, o := range opts {
+			got, err := top.AppendJSON([]byte("keep"), &o)
+			if n == 5000 {
+				if err == nil || string(got) != "keep" {
+					t.Fatalf("%d deep, %+v: written (%d bytes), error %v", n, o, len(got), err)
+				}
+			} else if err != nil {
+				t.Fatalf("%d deep, %+v: %v", n, o, err)
+			}
 			want, werr := refEncode(top, o)
-			got, err := top.AppendJSON(nil, &o)
-			if (err != nil) != (werr != nil) || err == nil && !bytes.Equal(got, want) {
+			switch {
+			case refV1 && n == 5000 && o.Indent == "":
+				// The one difference: the first implementation writes it.
+				if werr != nil {
+					t.Fatalf("%d deep: the first encoding/json refuses it on one line: %v", n, werr)
+				}
+			case (err != nil) != (werr != nil):
 				t.Fatalf("%d deep, %+v: error %v, encoding/json %v", n, o, err, werr)
+			case err == nil && !bytes.Equal(got[len("keep"):], want):
+				t.Fatalf("%d deep, %+v: not what encoding/json writes", n, o)
 			}
 		}
+	}
+}
+
+// TestJSONInvalidUTF8: a byte that is not UTF-8 is written as U+FFFD
+// itself, in UTF-8, on every toolchain, as encoding/json built on
+// encoding/json/v2 writes it; the first implementation of encoding/json
+// writes the escape \ufffd. A U+FFFD that is in the text is written as
+// it is by both.
+func TestJSONInvalidUTF8(t *testing.T) {
+	b := &Block{Kind: KindParagraph, Text: "a\xffb\xc3 \ufffd\xed\xa0\x80", Attrs: map[string]string{"k\xfe": "\xe2\x80"}}
+	// Each byte that is not UTF-8 is one U+FFFD: eight of them, and the
+	// U+FFFD of the text.
+	const want = "{\"kind\":\"paragraph\",\"text\":\"a\ufffdb\ufffd \ufffd\ufffd\ufffd\ufffd\",\"attrs\":{\"k\ufffd\":\"\ufffd\ufffd\"}}"
+	for _, o := range []*JSONOptions{nil, {EscapeHTML: true}} {
+		got, err := b.AppendJSON(nil, o)
+		if err != nil || string(got) != want {
+			t.Fatalf("%+v: %q, %v\nwant %q", o, got, err, want)
+		}
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if escaped := bytes.Count(raw, []byte(`\ufffd`)); refV1 != (escaped == 8) || !refV1 && escaped != 0 {
+		t.Fatalf("encoding/json (first implementation %v) wrote %d escapes: %s", refV1, escaped, raw)
+	}
+	if string(refV2Form(raw)) != want {
+		t.Fatalf("encoding/json: %q", raw)
 	}
 }
 

@@ -13,9 +13,13 @@ import (
 )
 
 // The model's JSON is written by hand: the bytes are those encoding/json
-// writes for the same value, with no reflection and no allocation per
-// field. TestJSONMatchesEncodingJSON and FuzzJSONMatchesEncodingJSON
-// compare the two on every type of the model.
+// in Go 1.27 writes for the same value (built on encoding/json/v2), on
+// every toolchain, with no reflection and no allocation per field.
+// TestJSONMatchesEncodingJSON and FuzzJSONMatchesEncodingJSON compare the
+// two on every type of the model; built with the first implementation of
+// encoding/json (Go 1.25 and 1.26), they set aside the two points where
+// it differs (see AppendJSON), which TestJSONInvalidUTF8 and
+// TestJSONDepth check.
 
 // JSONOptions says how AppendJSON writes a value. The zero value, as a
 // nil *JSONOptions, writes it on one line with HTML characters as they
@@ -40,8 +44,17 @@ type JSONOptions struct {
 // (see JSONOptions), in less time and with no allocation once dst has
 // room. On error, which only a document encoding/json refuses gives (an
 // unset kind or severity, a number that is not finite, a time outside
-// the years 0 to 9999, a document among its own children), dst is
-// returned as it was.
+// the years 0 to 9999, a document among its own children, nesting
+// deeper than 10,000 objects and arrays), dst is returned as it was.
+//
+// The bytes are the same whatever toolchain builds the program: those of
+// encoding/json built on encoding/json/v2, as Go 1.27 builds it. The
+// first implementation of encoding/json, which Go 1.25 and 1.26 build
+// (and Go 1.27 with GOEXPERIMENT=nojsonv2), differs on two points only:
+// it writes a byte that is not UTF-8 as the escape \ufffd where
+// AppendJSON writes U+FFFD itself, in UTF-8; and it writes objects and
+// arrays nested deeper than 10,000 levels on one line, which AppendJSON
+// refuses, as both implementations do where they indent.
 //
 // The model has no MarshalJSON method: encoding/json checks again, byte
 // by byte, whatever a MarshalJSON returns, which would make json.Marshal
@@ -132,6 +145,11 @@ var jsonSafe, jsonHTMLSafe = func() (safe, html [utf8.RuneSelf]bool) {
 
 const hexDigits = "0123456789abcdef"
 
+// jsonInvalid is what a byte that is not UTF-8 becomes in a string:
+// U+FFFD itself, in UTF-8, as encoding/json built on encoding/json/v2
+// writes it. The first implementation writes the escape \ufffd.
+const jsonInvalid = "\xef\xbf\xbd"
+
 // fail records the first error.
 func (w *jsonWriter) fail(err error) {
 	if w.err == nil {
@@ -155,14 +173,15 @@ func (w *jsonWriter) newline() {
 func (w *jsonWriter) open(c byte) {
 	w.b = append(w.b, c)
 	w.depth++
-	if w.depth > jsonMaxDepth && (jsonDepthAlways || w.indent) {
+	if w.depth > jsonMaxDepth {
 		w.fail(errJSONMaxDepth)
 	}
 }
 
 // jsonMaxDepth is how deeply encoding/json nests objects and arrays
 // before it fails ("exceeded max depth"): a document about 5,000 levels
-// down among children. See jsonDepthAlways.
+// down among children. Built on encoding/json/v2 it always fails there;
+// the first implementation fails only where it indents.
 const jsonMaxDepth = 10000
 
 var errJSONMaxDepth = errors.New("exceeded max depth")
@@ -199,7 +218,8 @@ func (w *jsonWriter) item(i int) {
 }
 
 // str writes s as a JSON string. Bytes that are not UTF-8 become
-// U+FFFD, and U+2028 and U+2029 are escaped, as encoding/json does.
+// U+FFFD (jsonInvalid), and U+2028 and U+2029 are escaped, as
+// encoding/json does.
 func (w *jsonWriter) str(s string) {
 	b := append(w.b, '"')
 	safe := w.safe
