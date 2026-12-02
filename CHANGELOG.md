@@ -104,9 +104,39 @@ The module version is the Go module's tag. The schema version is the `schema_ver
   of 7 to 12 bits; `FuzzCompressed` compares with the standard library
   the streams compress/flate writes, at every level, of data the fuzzer
   chooses: whole, cut off, and through a `Reader`.
+- **`xmlscan` reads attributes for less** (tokens, errors and recovery
+  unchanged). `Attr` takes an attribute without a prefix as having no
+  namespace without looking anything up, and walks the list from a
+  variable of its own. The scanner keeps the bindings of the last
+  prefixes it resolved, eight of up to 16 bytes each, in place of one:
+  an OpenDocument cell's attributes (table:, office:) and its
+  paragraphs (text:) each took a map lookup in turn. A `Scanner` grows
+  by 256 bytes (1,024 to 1,280). Measured as above, against v0.2.3:
+  - xmlscan alone: the 4,056 worksheets of the Excel batch, reading
+    "r", "t", "s" and "val" on every tag as the readers do, 40,270 to
+    38,803 million (−3.6%); the content of the 29 ODS files, every
+    attribute read with `AttrAt` as go-fast-odf reads cells, 55.15 to
+    53.11 million (−3.7%).
+  - through the libraries, together with the change to `inflate` above
+    (that change alone in brackets): Excel −2.53% (−0.40%), ODS −3.49%
+    (−0.76%), ODP −2.54% (−1.07%), ODT −3.17% (−2.34%), ODG −3.09%
+    (−2.47%), Visio −3.63% (−2.14%), flat OpenDocument −0.5% to −1.5%
+    (0%), PowerPoint −4.47% (−3.90%), Word −2.90% (−2.81%), XPS
+    −0.33% (−0.16%), PDF −0.96% (−0.96%), EPUB −0.45% (−0.50%).
+    Allocations −0.2% to −1.5% where XML is read (the one prefix kept
+    before was a copy). Bytes allocated: PowerPoint +3.2%, Word +1.2%;
+    the others within the run-to-run spread.
+
+  Tried and left out, as measured: knowing, while a value's end is
+  looked for, that it needs no decoding (−0.75% on Excel's sheets, but
+  +1% to +3% on Word, XPS and OpenDocument, whose values are longer and
+  less often read); keeping the attribute list in a variable in the
+  tag's loop (+0.4% to +1.4%); a cache of prefixes that allocated a
+  copy of each (Word +1.3%).
 - For every figure above, the output is the same byte for byte (the
   JSON of every document of the batches, held-out files of the shared
-  corpus run and counted, not opened) from v0.2.3 and from this change.
+  corpus run and counted, not opened) from v0.2.3 and from these
+  changes.
 
 ## v0.2.3 (schema 0.3)
 
