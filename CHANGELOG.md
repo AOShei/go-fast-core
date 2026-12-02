@@ -4,6 +4,7 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## Unreleased
 
+- **Requires Go 1.26** (was 1.25), the oldest Go release still supported, as every module of the series now does (go-fast-core's README, Series conventions: the minimum follows Go's supported releases). CI tests Go 1.26 and the latest stable release.
 - **`Document.AppendJSON`, `Part.AppendJSON`, `Block.AppendJSON` and
   `JSONOptions`: the document's JSON written by hand** (README, JSON).
   The bytes are those `encoding/json` writes for the same value and

@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        go: ['1.25', 'stable']
+        go: ['1.26', 'stable']
     runs-on: ${{ matrix.os }}
     steps:
       # Check files out as committed, with LF line ends, on Windows too:
@@ -64,7 +64,7 @@ jobs:
       # blocktext's hot functions stay small enough to inline (the
       # compiler's budget can change between releases, so one is checked).
       - name: blocktext inlines its hot functions
-        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.25'
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26'
         run: |
           out=$(go build -gcflags=-m ./blocktext/ 2>&1 | sed 's/$/|/')
           for f in '(*Builder).write' '(*Builder).space' '(*Builder).lastSpace' '(*Builder).follow' '(*Builder).Open' '(*Builder).Pos' white edgeSpace; do
