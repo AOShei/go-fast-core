@@ -2,6 +2,20 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.0 (schema 0.4)
+
+Source traceability (the audit's fixes 2, 3, 6, 7 and 9). Fields and types added; nothing changes meaning, so the schema stays 0.4.
+
+- **`Location.Path`**: the member of a package a block's `Offset`/`Length` are in, where it is not the part's `Path` (a footnote from `word/footnotes.xml` in the body of a `.docx`, whose part is `word/document.xml`). JSON `path`, after `page`.
+- **`Location.Page`**: the page on which the program that saved a flowing document last laid the block out, where the file records it (Word's last rendered page breaks, LibreOffice's soft page breaks), from 1. Stated as that declared layout: another program or printer may break pages elsewhere. A format with a part per page keeps the page in the part. JSON `page`, after `range`.
+- **`Location.Chars`/`CharsLength`**: a block's span in characters, for a format counted in characters with no byte span a reader opens (a Word 97-2003 document's character positions, UTF-16 code units as Word counts them). JSON `chars`, `chars_length`, after `length`.
+- **An offset of 0**: JSON leaves it out (`omitempty`; the model has no `MarshalJSON`, by design), so a location with `length` and no `offset` begins at byte 0. Now said in the field's documentation and the README.
+- **`Source.Origin` (`ChildPlace`)**: where an embedded document stands in its parent, set by the extractor that knows it: the parent's `Part` and `Loc` (a box on a page or slide, the byte span of an attachment, a package member in `Loc.Path`). **`AttrChild`** (`"child"`) on the parent's block that stands for it, its value the child's path.
+- **`Document.Separate()`**: the document and each child at any depth as documents of their own, without `Children`, parent first and depth first, each child's `Origin` given its `Path` (`"3"`, `"3.1"`, as the renderers label children) and `Parent` (the parent's name). The tree is not changed.
+- **`-children=separate`** (`RenderFlags.Separate`): `-children` now takes `true` (alone too), `false` or `separate`; with `separate`, a command writes each embedded document as a document of its own, after its parent, in JSON as in Markdown and text. `Apply` then leaves `RenderOptions.Children` off.
+- **`opc.Part.InFile`/`Offset` and `Package.FileOffset`**: a part whose content is bytes of the file (the XML of a Flat OPC part, read where it stands) says where they begin, so that a reader gives a place in the part as a place in the file.
+- Validation checks the new fields (text, not negative) and `Source.Origin`; row locations are checked as block locations are. Tests `TestSeparate`, `TestChildrenFlag`, `TestValidateNewPlaces`; the JSON writer is checked against encoding/json over every field by `FuzzJSONMatchesEncodingJSON`.
+
 ## v0.3.4 (schema 0.4)
 
 - **`AddKeyFlag`, `KeyFlag`, `ReadKeyFile`, `MaxKeyFile`: the shared `-key` flag of the commands.** Each use reads the RSA private keys in a file for `Options.Keys`: PEM (any number of keys, PKCS #1 or #8, certificates and other blocks passed over) or one key in DER; at most 1 MiB; an encrypted key, a key that is not RSA, and a file with no key are refused, the error naming the file and never showing what it holds. Moved from `gofastooxml`'s command (where it was the only `-key`), so that the umbrella and every command that reads files encrypted for a certificate read keys the same way (audit U-5). `TestKeyFlag`.

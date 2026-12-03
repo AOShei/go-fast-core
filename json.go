@@ -557,6 +557,33 @@ func (w *jsonWriter) source(s *Source) {
 		w.int(s.Size)
 		n++
 	}
+	if o := s.Origin; o != nil {
+		w.key(`"origin":`, n == 0)
+		w.open('{')
+		m := 0
+		if o.Path != "" {
+			w.key(`"path":`, true)
+			w.str(o.Path)
+			m++
+		}
+		if o.Parent != "" {
+			w.key(`"parent":`, m == 0)
+			w.str(o.Parent)
+			m++
+		}
+		if o.Part != 0 {
+			w.key(`"part":`, m == 0)
+			w.int(int64(o.Part))
+			m++
+		}
+		if o.Loc != (Location{}) {
+			w.key(`"loc":`, m == 0)
+			w.location(&o.Loc)
+			m++
+		}
+		w.close('}', m > 0)
+		n++
+	}
 	w.close('}', n > 0)
 }
 
@@ -963,6 +990,16 @@ func (w *jsonWriter) location(l *Location) {
 		w.str(l.Range)
 		n++
 	}
+	if l.Page != 0 {
+		w.key(`"page":`, n == 0)
+		w.int(int64(l.Page))
+		n++
+	}
+	if l.Path != "" {
+		w.key(`"path":`, n == 0)
+		w.str(l.Path)
+		n++
+	}
 	if l.Offset != 0 {
 		w.key(`"offset":`, n == 0)
 		w.int(l.Offset)
@@ -971,6 +1008,16 @@ func (w *jsonWriter) location(l *Location) {
 	if l.Length != 0 {
 		w.key(`"length":`, n == 0)
 		w.int(l.Length)
+		n++
+	}
+	if l.Chars != 0 {
+		w.key(`"chars":`, n == 0)
+		w.int(l.Chars)
+		n++
+	}
+	if l.CharsLength != 0 {
+		w.key(`"chars_length":`, n == 0)
+		w.int(l.CharsLength)
 		n++
 	}
 	if l.Anchor != "" {

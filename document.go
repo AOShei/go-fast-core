@@ -160,6 +160,31 @@ type Source struct {
 	MIME string `json:"mime,omitempty"`
 	// Size is the input size in bytes, 0 if unknown.
 	Size int64 `json:"size,omitempty"`
+	// Origin says where an embedded document stands in its parent: nil
+	// for a document that is no child, or whose extractor said nothing of
+	// its place (Separate sets its Path even then).
+	Origin *ChildPlace `json:"origin,omitempty"`
+}
+
+// ChildPlace is where an embedded document stands in the document that holds
+// it, so that a passage of the child can be traced to the parent and to
+// its place there. The parent's block that stands for it, if any, has
+// Attrs[AttrChild] = Path.
+type ChildPlace struct {
+	// Path is the child's place among the children, counted from 1, a
+	// child's child after a dot: "3", "3.1", as the renderers label them.
+	// Set by Separate; an extractor leaves it empty.
+	Path string `json:"path,omitempty"`
+	// Parent is the name of the document that holds it (its
+	// Source.Name), set by Separate.
+	Parent string `json:"parent,omitempty"`
+	// Part is the number of the parent's part it stands in, 0 for none
+	// (an attachment of a message, a member of an archive).
+	Part int `json:"part,omitempty"`
+	// Loc is where it stands in that part, or in the parent's bytes: the
+	// box of an object on a page or slide, the byte span of an attachment
+	// in a message, the member of a package (Loc.Path).
+	Loc Location `json:"loc,omitzero"`
 }
 
 // Metadata holds document-level properties. Every field is optional.
