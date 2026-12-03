@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.3.4 (schema 0.4)
+
+- **`AddKeyFlag`, `KeyFlag`, `ReadKeyFile`, `MaxKeyFile`: the shared `-key` flag of the commands.** Each use reads the RSA private keys in a file for `Options.Keys`: PEM (any number of keys, PKCS #1 or #8, certificates and other blocks passed over) or one key in DER; at most 1 MiB; an encrypted key, a key that is not RSA, and a file with no key are refused, the error naming the file and never showing what it holds. Moved from `gofastooxml`'s command (where it was the only `-key`), so that the umbrella and every command that reads files encrypted for a certificate read keys the same way (audit U-5). `TestKeyFlag`.
+
 ## v0.3.3 (schema 0.4)
 
 - **`Part.Path`: where a part stands in a file that is a package of members** (JSON `path`, optional; an addition, so the schema stays 0.4). An EPUB chapter's member path, so that a link a block makes to another part of the same document (`Span.Href`, `Image.Href`), written with that part's `Path`, `#` and the fragment, can be followed to the part and to the block whose `Loc.Anchor` is the fragment: a note reference to its endnote in another chapter, and back (go-fast-html). `AppendJSON` writes it after `name`; `Validate` checks it as it checks `name`.
