@@ -402,6 +402,14 @@ ro := &gofastcore.RenderOptions{}
 render.Apply(ro)
 ```
 
+A command that reads files encrypted for a certificate (an Office file, a PDF with the public-key security handler, or one embedded in another document) offers `-key` the same way: `AddKeyFlag` defines it, each use reads the RSA private keys in a file (PEM, any number of keys among certificates, or one key in DER; PKCS #1 or #8; at most `MaxKeyFile` bytes; an encrypted key is refused), and `Keys()` gives them for `Options.Keys`. `ReadKeyFile` is the reader alone. An error names the file and never shows what it holds.
+
+```go
+keys := gofastcore.AddKeyFlag(flags)
+flags.Parse(args)
+opts.Keys = keys.Keys()
+```
+
 `-stored` and `-exclude-display` take an optional value:
 
 | Given | `-stored` | `-exclude-display` |
