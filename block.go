@@ -152,6 +152,10 @@ const (
 	// scripts) stays in that part. The renderers leave out every block
 	// marked stored, wherever it is, unless RenderOptions.Stored is set.
 	AttrStored = "stored"
+	// AttrChild is set on the block that stands for an embedded document
+	// in its parent (an object's picture, an attachment's line): the
+	// child's path among the children, as Source.Origin.Path gives it.
+	AttrChild = "child"
 	// AttrNotation is the notation of a KindFormula block: one of the
 	// Notation* values.
 	AttrNotation = "notation"
@@ -341,10 +345,32 @@ type Location struct {
 	// Range is a cell range in A1 notation for blocks from a sheet,
 	// e.g. "B2:F40".
 	Range string `json:"range,omitempty"`
-	// Offset and Length give the block's byte span in the source for
-	// plain-text formats (txt, md, html).
+	// Page is the page on which the program that saved the file last laid
+	// the block out, where the file records it (Word's last rendered page
+	// breaks, LibreOffice's soft page breaks), counted from 1: a fact the
+	// file declares about its last layout, which another program or
+	// printer may break differently. A format with a part per page (PDF)
+	// gives the page as the part's number, not here.
+	Page int `json:"page,omitempty"`
+	// Path is the member of a package the offsets are in (a ZIP member
+	// such as "word/footnotes.xml", a stream of a compound file), where it
+	// is not the part's Path; "" for the source itself or the part's
+	// member.
+	Path string `json:"path,omitempty"`
+	// Offset and Length give the block's byte span in the source (or in
+	// the member Path or Part.Path names) for formats with one: text and
+	// markup formats, RTF, mail, the XML members of a package. A Location
+	// with a Length and no Offset begins at byte 0: JSON leaves out an
+	// Offset of 0.
 	Offset int64 `json:"offset,omitempty"`
 	Length int64 `json:"length,omitempty"`
+	// Chars and CharsLength give the block's span in characters of a
+	// format whose text is counted in characters and has no byte span a
+	// reader opens (a Word 97-2003 document's character positions, in
+	// UTF-16 code units, as Word counts them). A Location with a
+	// CharsLength and no Chars begins at character 0.
+	Chars       int64 `json:"chars,omitempty"`
+	CharsLength int64 `json:"chars_length,omitempty"`
 	// Anchor is an identifier the source itself gives the block, stable
 	// for as long as the source is: a Word paragraph id, an HTML id
 	// attribute, the fragment of an e-book link. It is what a citation

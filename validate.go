@@ -128,6 +128,17 @@ func (v *validator) document(d *Document, path string, top bool) {
 	v.text("source.format", d.Source.Format)
 	v.text("source.name", d.Source.Name)
 	v.text("source.mime", d.Source.MIME)
+	if o := d.Source.Origin; o != nil {
+		v.text("source.origin.path", o.Path)
+		v.text("source.origin.parent", o.Parent)
+		if o.Part < 0 {
+			v.bad("source.origin: negative part")
+		}
+		if r := o.Loc.BBox; r.X1 < r.X0 || r.Y1 < r.Y0 {
+			v.bad("source.origin.loc: bbox has negative size")
+		}
+		v.location("source.origin.loc", &o.Loc)
+	}
 	if d.Source.Size < 0 {
 		v.bad("source.size is negative")
 	}
@@ -314,11 +325,7 @@ func (v *validator) block(b *Block, bp string) {
 	if r := b.Loc.BBox; r.X1 < r.X0 || r.Y1 < r.Y0 {
 		v.bad("%s: bbox has negative size", bp)
 	}
-	v.text(bp+".loc.range", b.Loc.Range)
-	v.text(bp+".loc.anchor", b.Loc.Anchor)
-	if b.Loc.Offset < 0 || b.Loc.Length < 0 {
-		v.bad("%s: negative source offset or length", bp)
-	}
+	v.location(bp+".loc", &b.Loc)
 	if img := b.Image; img != nil {
 		v.text(bp+".image.id", img.ID)
 		v.text(bp+".image.mime", img.MIME)
@@ -394,11 +401,7 @@ func (v *validator) table(t *Table, bp string) {
 		if l.BBox.X1 < l.BBox.X0 || l.BBox.Y1 < l.BBox.Y0 {
 			v.bad("%s: bbox has negative size", lp)
 		}
-		v.text(lp+".range", l.Range)
-		v.text(lp+".anchor", l.Anchor)
-		if l.Offset < 0 || l.Length < 0 {
-			v.bad("%s: negative source offset or length", lp)
-		}
+		v.location(lp, &l)
 	}
 	if t.HeaderRows < 0 || t.HeaderRows > len(t.Rows) {
 		v.bad("%s: header_rows %d outside 0-%d", bp, t.HeaderRows, len(t.Rows))
@@ -409,5 +412,22 @@ func (v *validator) table(t *Table, bp string) {
 			m.Row+m.RowSpan > len(t.Rows) || m.Col+m.ColSpan > cols {
 			v.bad("%s: merge %d (%+v) is degenerate or outside the %dx%d grid", bp, k, m, len(t.Rows), cols)
 		}
+	}
+}
+
+// location checks a Location's text and that its numbers are not
+// negative.
+func (v *validator) location(lp string, l *Location) {
+	v.text(lp+".range", l.Range)
+	v.text(lp+".path", l.Path)
+	v.text(lp+".anchor", l.Anchor)
+	if l.Offset < 0 || l.Length < 0 {
+		v.bad("%s: negative source offset or length", lp)
+	}
+	if l.Chars < 0 || l.CharsLength < 0 {
+		v.bad("%s: negative character position or length", lp)
+	}
+	if l.Page < 0 {
+		v.bad("%s: negative page", lp)
 	}
 }

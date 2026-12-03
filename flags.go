@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -14,14 +15,14 @@ import (
 //	-stored[=kinds]             Stored, StoredKinds
 //	-part-markers               PartMarkers
 //	-exclude-display[=reasons]  ExcludeDisplay
-//	-children (default true)    Children
+//	-children[=false|separate]  Children (default true), Separate
 //
 // A command defines them with AddRenderFlags and, after parsing, sets its
 // RenderOptions with Apply.
 type RenderFlags struct {
 	furniture   bool
 	partMarkers bool
-	children    bool
+	children    childrenFlag
 	stored      storedFlag
 	exclude     displayFlag
 }
@@ -37,8 +38,9 @@ func AddRenderFlags(fs *flag.FlagSet) *RenderFlags {
 		"in Markdown and text, put a line before each part saying which part it is")
 	fs.Var(&f.exclude, "exclude-display",
 		"in Markdown and text, leave out what the file declares not displayed: all of it, or with =reasons only those reasons ("+strings.Join(displayNames[:], ", ")+"); JSON always has everything")
-	fs.BoolVar(&f.children, "children", true,
-		"in Markdown and text, include embedded documents (attachments, members), each after a line naming it; -children=false leaves them out")
+	f.children.on = true
+	fs.Var(&f.children, "children",
+		"in Markdown and text, include embedded documents (attachments, members), each after a line naming it; -children=false leaves them out; -children=separate writes each, in every format, as a document of its own after its parent, its source.origin saying where it stands (Document.Separate)")
 	return f
 }
 
@@ -50,7 +52,7 @@ func (f *RenderFlags) Apply(o *RenderOptions) {
 	o.StoredKinds = slices.Clone(f.stored.kinds)
 	o.PartMarkers = f.partMarkers
 	o.ExcludeDisplay = f.exclude.reasons
-	o.Children = f.children
+	o.Children = f.children.on && !f.children.separate
 }
 
 // splitNames splits a flag value on "," and "+".
@@ -137,5 +139,40 @@ func (h *displayFlag) Set(v string) error {
 		return fmt.Errorf("no reason in %q; the reasons are %s", v, strings.Join(displayNames[:], ", "))
 	}
 	h.reasons = reasons
+	return nil
+}
+
+// Separate reports whether -children=separate was given: the command
+// writes each embedded document as a document of its own
+// (Document.Separate), in JSON as in Markdown and text.
+func (f *RenderFlags) Separate() bool { return f.children.separate }
+
+// childrenFlag is -children: a boolean, or "separate".
+type childrenFlag struct{ on, separate bool }
+
+func (c *childrenFlag) IsBoolFlag() bool { return true }
+
+func (c *childrenFlag) String() string {
+	switch {
+	case c == nil:
+		return ""
+	case c.separate:
+		return "separate"
+	case c.on:
+		return "true"
+	}
+	return "false"
+}
+
+func (c *childrenFlag) Set(s string) error {
+	if s == "separate" {
+		c.on, c.separate = true, true
+		return nil
+	}
+	on, err := strconv.ParseBool(s)
+	if err != nil {
+		return fmt.Errorf("%q: true, false or separate", s)
+	}
+	c.on, c.separate = on, false
 	return nil
 }
