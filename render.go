@@ -97,6 +97,12 @@ func (d *Document) render(w io.Writer, opts *RenderOptions, md bool) error {
 	if opts != nil {
 		r.opts = *opts
 	}
+	if o := d.Source.Origin; o != nil && o.Path != "" {
+		// A child written as a document of its own (Separate): the line
+		// that names it, as it would follow its parent's parts, with the
+		// parent it is in.
+		r.marker(childLabel(d, o.Path, o.Parent))
+	}
 	r.doc(d, "", 0)
 	return r.finish()
 }
@@ -117,14 +123,7 @@ func (r *renderer) doc(d *Document, path string, depth int) {
 			continue
 		}
 		n := path + strconv.Itoa(i+1)
-		label := "child " + n
-		switch {
-		case c.Source.Name != "":
-			label += ": " + oneLine(c.Source.Name)
-		case c.Source.Format != "":
-			label += ": " + c.Source.Format
-		}
-		r.marker(label)
+		r.marker(childLabel(c, n, ""))
 		r.doc(c, n+".", depth+1)
 	}
 }
@@ -798,4 +797,21 @@ func linkedText(b *Block, exclude Display) (string, bool) {
 		sb.WriteString("](" + linkDestination(links[li].href, false) + ")")
 	}
 	return strings.TrimSpace(sb.String()), true
+}
+
+// childLabel is the line that names a child, at path among the children:
+// "child 2.1: report.pdf", and " in mail.eml" after it where parent, the
+// name of the document it is in, is given.
+func childLabel(c *Document, path, parent string) string {
+	label := "child " + path
+	switch {
+	case c.Source.Name != "":
+		label += ": " + oneLine(c.Source.Name)
+	case c.Source.Format != "":
+		label += ": " + c.Source.Format
+	}
+	if parent != "" {
+		label += " in " + oneLine(parent)
+	}
+	return label
 }
