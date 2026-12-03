@@ -100,3 +100,25 @@ func TestValidateNewPlaces(t *testing.T) {
 		t.Error("a negative origin part is accepted")
 	}
 }
+
+// A child written as a document of its own begins with the line that
+// names it and its parent, as it would stand after its parent's parts.
+func TestSeparateRender(t *testing.T) {
+	child := New("pdf")
+	child.Source.Name = "r.pdf"
+	child.Parts = []Part{{Kind: PartPage, Number: 1, Blocks: []Block{{Kind: KindParagraph, Text: "Inside."}}}}
+	top := New("eml")
+	top.Source.Name = "m.eml"
+	top.Parts = []Part{{Kind: PartMessage, Number: 1, Blocks: []Block{{Kind: KindParagraph, Text: "Hello."}}}}
+	top.Children = []*Document{child}
+	docs := top.Separate()
+	if got := docs[1].Markdown(); !strings.HasPrefix(got, "<!-- child 1: r.pdf in m.eml -->") || !strings.Contains(got, "Inside.") {
+		t.Errorf("markdown %q", got)
+	}
+	if got := docs[1].Text(); !strings.HasPrefix(got, "[child 1: r.pdf in m.eml]") {
+		t.Errorf("text %q", got)
+	}
+	if got := docs[0].Markdown(); strings.Contains(got, "child") {
+		t.Errorf("the parent names a child: %q", got)
+	}
+}

@@ -153,8 +153,10 @@ const (
 	// marked stored, wherever it is, unless RenderOptions.Stored is set.
 	AttrStored = "stored"
 	// AttrChild is set on the block that stands for an embedded document
-	// in its parent (an object's picture, an attachment's line): the
-	// child's path among the children, as Source.Origin.Path gives it.
+	// in its parent (an object's picture, a picture a message shows): the
+	// child's number among the Children of the block's document, from 1.
+	// Its path in a tree written apart (Source.Origin.Path) is its
+	// parent's path, a dot and this number.
 	AttrChild = "child"
 	// AttrNotation is the notation of a KindFormula block: one of the
 	// Notation* values.
