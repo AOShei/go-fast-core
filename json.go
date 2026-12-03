@@ -653,6 +653,10 @@ func (w *jsonWriter) part(p *Part) {
 		w.key(`"name":`, false)
 		w.str(p.Name)
 	}
+	if p.Path != "" {
+		w.key(`"path":`, false)
+		w.str(p.Path)
+	}
 	if p.Width != 0 {
 		w.key(`"width":`, false)
 		w.float(p.Width)
