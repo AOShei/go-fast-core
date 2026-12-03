@@ -84,23 +84,47 @@ func KnownCharset(label string) bool {
 // Decode returns b, in the character set label names, as UTF-8. It never
 // fails: what cannot be decoded is U+FFFD, and CharsetResult says so.
 func DecodeCharset(label string, b []byte) (string, CharsetResult) {
+	s, res, _ := decodeCharset(label, b, false)
+	return s, res
+}
+
+// DecodeDefault is Decode, but text that declares no character set or
+// US-ASCII (label) and is not UTF-8 is read in def, when def is not empty,
+// instead of in the set recognised from its bytes. Valid UTF-8 stays
+// UTF-8, as in Decode.
+func DecodeCharsetDefault(label, def string, b []byte) (string, CharsetResult) {
+	s, res, _ := DecodeCharsetMap(label, def, b)
+	return s, res
+}
+
+// DecodeCharsetMap is DecodeCharsetDefault, and a map from offsets in the
+// text it returns back to offsets in b (nil when they are the same).
+func DecodeCharsetMap(label, def string, b []byte) (string, CharsetResult, *CharsetMap) {
+	if def != "" && ascii[NormalizeCharset(label)] && (hasZero(b) || !utf8.Valid(b)) {
+		return decodeCharset(def, b, true)
+	}
+	return decodeCharset(label, b, true)
+}
+
+// decodeCharset is DecodeCharset, with the map when mapped is set.
+func decodeCharset(label string, b []byte, mapped bool) (string, CharsetResult, *CharsetMap) {
 	l := NormalizeCharset(label)
 	if ascii[l] {
 		// Text labelled US-ASCII, or not labelled, that is valid UTF-8 is
 		// taken as UTF-8: mail programs write it so. Otherwise the set is
 		// recognised from the bytes where one is certain.
 		if !hasZero(b) && utf8.Valid(b) {
-			return string(b), CharsetResult{Known: true}
+			return string(b), CharsetResult{Known: true}, nil
 		}
 		if set, ok := detectCharset(b); ok {
-			s, res := DecodeCharset(set, b)
+			s, res, m := decodeCharset(set, b, mapped)
 			res.Detected = set
-			return s, res
+			return s, res, m
 		}
 		if utf8.Valid(b) {
-			return string(b), CharsetResult{Known: true} // zero bytes, not UTF-16
+			return string(b), CharsetResult{Known: true}, nil // zero bytes, not UTF-16
 		}
-		return strings.ToValidUTF8(string(b), "\uFFFD"), CharsetResult{Known: true, Replaced: true, Undetermined: true}
+		return strings.ToValidUTF8(string(b), "\uFFFD"), CharsetResult{Known: true, Replaced: true, Undetermined: true}, newCharsetMap(b, stepRepaired, mapped)
 	}
 	enc, ok := lookup(l)
 	if !ok {
@@ -115,33 +139,27 @@ func DecodeCharset(label string, b []byte) (string, CharsetResult) {
 				replaced = true
 			}
 		}
-		return sb.String(), CharsetResult{Known: false, Replaced: replaced}
+		return sb.String(), CharsetResult{Known: false, Replaced: replaced}, newCharsetMap(b, stepUnknown, mapped)
 	}
 	if enc == core.UTF16LE || enc == core.UTF16BE {
-		return DecodeUTF16(b, enc == core.UTF16LE)
+		return decodeUTF16(b, enc == core.UTF16LE, mapped)
 	}
 	if enc == core.UTF8 && utf8.Valid(b) {
-		return string(b), CharsetResult{Known: true}
+		return string(b), CharsetResult{Known: true}, nil
 	}
-	out, _, invalid, _ := core.Decode(b, core.Result{Enc: enc}, int64(len(b))*4+16)
-	return string(out), CharsetResult{Known: true, Replaced: invalid > 0}
-}
-
-// DecodeDefault is Decode, but text that declares no character set or
-// US-ASCII (label) and is not UTF-8 is read in def, when def is not empty,
-// instead of in the set recognised from its bytes. Valid UTF-8 stays
-// UTF-8, as in Decode.
-func DecodeCharsetDefault(label, def string, b []byte) (string, CharsetResult) {
-	if def != "" && ascii[NormalizeCharset(label)] && (hasZero(b) || !utf8.Valid(b)) {
-		return DecodeCharset(def, b)
-	}
-	return DecodeCharset(label, b)
+	out, m, invalid, _ := core.Decode(b, core.Result{Enc: enc}, int64(len(b))*4+16)
+	return string(out), CharsetResult{Known: true, Replaced: invalid > 0}, decodedMap(m, mapped)
 }
 
 // DecodeUTF16 decodes UTF-16 in the byte order a byte order mark gives, or
 // in little-endian order if le and there is no mark, else big-endian.
 // Unpaired surrogates and an odd last byte become U+FFFD.
 func DecodeUTF16(b []byte, le bool) (string, CharsetResult) {
+	s, res, _ := decodeUTF16(b, le, false)
+	return s, res
+}
+
+func decodeUTF16(b []byte, le, mapped bool) (string, CharsetResult, *CharsetMap) {
 	r := core.Result{Enc: core.UTF16BE}
 	if le {
 		r.Enc = core.UTF16LE
@@ -154,8 +172,8 @@ func DecodeUTF16(b []byte, le bool) (string, CharsetResult) {
 			r.Enc, r.BOM = core.UTF16BE, 2
 		}
 	}
-	out, _, invalid, _ := core.Decode(b, r, int64(len(b))*2+16)
-	return string(out), CharsetResult{Known: true, Replaced: invalid > 0}
+	out, m, invalid, _ := core.Decode(b, r, int64(len(b))*2+16)
+	return string(out), CharsetResult{Known: true, Replaced: invalid > 0}, decodedMap(m, mapped)
 }
 
 // detectCharset recognises the character set of text that declares none
