@@ -156,7 +156,7 @@ func (l *Lines) AddTable(t *gofastcore.Table, whole gofastcore.Display) {
 // first line has, which ends there.
 func (l *Lines) breakTo(p int, d gofastcore.Display) {
 	for k := range l.spans {
-		if sp := &l.spans[k]; sp.End == p && sp.Display == d && sp.Style == 0 && sp.Href == "" {
+		if sp := &l.spans[k]; sp.End == p && sp.Display == d && sp.Style == 0 && sp.Href == "" && sp.Anchor == "" {
 			sp.End = p + 1
 			return
 		}

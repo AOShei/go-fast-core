@@ -653,6 +653,10 @@ func (w *jsonWriter) part(p *Part) {
 		w.key(`"name":`, false)
 		w.str(p.Name)
 	}
+	if p.Path != "" {
+		w.key(`"path":`, false)
+		w.str(p.Path)
+	}
 	if p.Width != 0 {
 		w.key(`"width":`, false)
 		w.float(p.Width)
@@ -781,6 +785,10 @@ func (w *jsonWriter) span(s *Span) {
 	if s.Href != "" {
 		w.key(`"href":`, false)
 		w.str(s.Href)
+	}
+	if s.Anchor != "" {
+		w.key(`"anchor":`, false)
+		w.str(s.Anchor)
 	}
 	if s.Display != 0 {
 		w.key(`"display":`, false)

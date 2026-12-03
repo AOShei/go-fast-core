@@ -218,6 +218,14 @@ type Part struct {
 	// chapter title, or a PDF page label ("iv", "A-3") where it differs
 	// from Number. Optional.
 	Name string `json:"name,omitempty"`
+	// Path is where the part stands in a file that is a package of
+	// members: an EPUB chapter's member path, as the package resolves it.
+	// A link a block makes to another part of the same document (a span's
+	// Href, an image's Href) is written with that part's Path, "#" and the
+	// fragment, so that it can be followed to the part, and to the block
+	// whose Loc.Anchor is the fragment or the span whose Anchor is.
+	// Optional.
+	Path string `json:"path,omitempty"`
 	// Width and Height give the part's coordinate space for Block.Loc.BBox,
 	// as the part is displayed. For PDF: the CropBox after /Rotate and
 	// UserUnit are applied, in points. Zero when the part has no geometry.

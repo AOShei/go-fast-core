@@ -48,7 +48,7 @@ func settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 		switch {
 		case sp.Display == 0:
 			start, end = in, out
-		case sp.Style == 0 && sp.Href == "" || in == start && out == end:
+		case sp.Style == 0 && sp.Href == "" && sp.Anchor == "" || in == start && out == end:
 		default:
 			spans = append(spans, gofastcore.Span{Start: start, End: end, Display: sp.Display})
 			all |= sp.Display
@@ -70,7 +70,7 @@ func settle(collected []gofastcore.Span, from, to int, raw []byte) ([]gofastcore
 	kept := spans[:0]
 	for _, sp := range spans {
 		sp.Display &^= whole
-		if sp.Display != 0 || sp.Style != 0 || sp.Href != "" {
+		if sp.Display != 0 || sp.Style != 0 || sp.Href != "" || sp.Anchor != "" {
 			kept = append(kept, sp)
 		}
 	}
