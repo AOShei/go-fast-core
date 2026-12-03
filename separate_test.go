@@ -122,3 +122,22 @@ func TestSeparateRender(t *testing.T) {
 		t.Errorf("the parent names a child: %q", got)
 	}
 }
+
+// A child listed without content, separated, is valid as it was nested:
+// it says why it has no parts.
+func TestSeparateListedChild(t *testing.T) {
+	stub := New("")
+	stub.Source.Name = "a.bin"
+	stub.Warn(SeverityWarning, WarnChildNotExtracted, "no child extractor supplied")
+	top := New("pdf")
+	top.Parts = []Part{{Kind: PartPage, Number: 1, Blocks: []Block{{Kind: KindParagraph, Text: "x"}}}}
+	top.Children = []*Document{stub}
+	if err := top.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range top.Separate() {
+		if err := d.Validate(); err != nil {
+			t.Errorf("%q: %v", d.Source.Name, err)
+		}
+	}
+}

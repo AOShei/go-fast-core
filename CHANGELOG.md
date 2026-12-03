@@ -5,6 +5,7 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 ## v0.4.1 (schema 0.4)
 
 - **A child written as a document of its own names itself.** `WriteMarkdown`, `WriteText`, `Markdown` and `Text` of a document whose `Source.Origin.Path` is set (`Document.Separate`) begin with the line the renderers write before a nested child, with the document it is in: `<!-- child 2.1: report.pdf in mail.eml -->`, `[child 2.1: report.pdf in mail.eml]`. So `-children=separate` in Markdown and text keeps each document's start and origin visible. A document an extractor made (no `Path`) renders as before. `TestSeparateRender`.
+- **A separated child listed without content validates as it did nested**: a document with `Source.Origin` and no parts is valid when a warning says why (`Validate`, `TestSeparateListedChild`), as a child in `Children` is. Before, `-children=separate` gave such a child as a top-level document that `Validate` refused.
 - **`AttrChild`'s value is the child's number among its own document's children** (from 1), not a path: that is what a block knows. Its path in a separated tree is its parent's path, a dot and the number. Documentation only; nothing set it before.
 
 ## v0.4.0 (schema 0.4)

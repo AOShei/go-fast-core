@@ -115,9 +115,11 @@ func (v *validator) document(d *Document, path string, top bool) {
 		if d.Source.Format == "" {
 			v.bad("source.format is empty")
 		}
-	case top:
+	case top && d.Source.Origin == nil:
 		v.bad("document has no parts")
 	case len(d.Warnings) == 0:
+		// A child (a separated one too, which has its Origin) may be
+		// listed without content, but must say why.
 		// A child may be listed without content, but must say why.
 		v.bad("child has no parts and no warning explaining why")
 	}
