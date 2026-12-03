@@ -17,10 +17,13 @@ import (
 )
 
 // Field is one header field: its name as written and its value with the
-// folding removed, still in the bytes of the message.
+// folding removed, still in the bytes of the message, and where it stands
+// in them: from the start of its name to the end of its last line, line
+// break left out, so that what is taken from it can be cited.
 type Field struct {
-	Name  string
-	Value []byte
+	Name           string
+	Value          []byte
+	Offset, Length int
 }
 
 // Header is the fields of a header section, in order.
@@ -144,6 +147,7 @@ func parseHeader(msg []byte, maxBytes int, s *Scratch) (h Header, at int, p Prob
 				last := &h[len(h)-1]
 				buf = append(buf, line...)
 				last.Value = buf[start:len(buf):len(buf)]
+				last.Length = pos + len(line) - last.Offset
 			}
 			pos = end
 			continue
@@ -167,7 +171,7 @@ func parseHeader(msg []byte, maxBytes int, s *Scratch) (h Header, at int, p Prob
 			}
 			start = len(buf)
 			buf = append(buf, value...)
-			h = append(h, Field{Name: string(bytes.TrimRight(line[:colon], " \t")), Value: buf[start:len(buf):len(buf)]})
+			h = append(h, Field{Name: string(bytes.TrimRight(line[:colon], " \t")), Value: buf[start:len(buf):len(buf)], Offset: pos, Length: len(line)})
 		}
 		pos = end
 	}

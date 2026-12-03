@@ -92,20 +92,10 @@ loop:
 // becomes the line break of the text).
 func QuotedPrintable(in []byte) []byte {
 	out := make([]byte, 0, len(in))
-	for len(in) > 0 {
-		var line []byte
-		eol := false
-		if i := bytes.IndexByte(in, '\n'); i >= 0 {
-			line, in, eol = in[:i], in[i+1:], true
-		} else {
-			line, in = in, nil
-		}
-		line = bytes.TrimSuffix(line, []byte("\r"))
-		line = bytes.TrimRight(line, " \t")
-		soft := false
-		if bytes.HasSuffix(line, []byte("=")) {
-			soft, line = true, line[:len(line)-1]
-		}
+	for pos := 0; pos < len(in); {
+		l := qpLineAt(in, pos)
+		line, eol, soft := in[pos:l.end], l.eol, l.soft
+		pos = l.next
 		for i := 0; i < len(line); i++ {
 			c := line[i]
 			if c == '=' && i+2 < len(line) && isHex(line[i+1]) && isHex(line[i+2]) {
@@ -120,4 +110,29 @@ func QuotedPrintable(in []byte) []byte {
 		}
 	}
 	return out
+}
+
+// qpLine is one line of quoted-printable text: its content runs from the
+// line's start to end, without the line break, the whitespace before it
+// and a soft break's "="; next is where the next line starts.
+type qpLine struct {
+	end, next int
+	eol, soft bool
+}
+
+// qpLineAt reads the line of in that starts at pos, as QuotedPrintable
+// reads it.
+func qpLineAt(in []byte, pos int) qpLine {
+	l := qpLine{next: len(in)}
+	line := in[pos:]
+	if i := bytes.IndexByte(line, '\n'); i >= 0 {
+		line, l.next, l.eol = line[:i], pos+i+1, true
+	}
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	line = bytes.TrimRight(line, " \t")
+	if bytes.HasSuffix(line, []byte("=")) {
+		l.soft, line = true, line[:len(line)-1]
+	}
+	l.end = pos + len(line)
+	return l
 }

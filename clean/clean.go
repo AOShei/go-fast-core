@@ -19,7 +19,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core"
 	"github.com/AOShei/go-fast-core/charset"
 )
 
@@ -132,7 +131,7 @@ func Append(dst, b []byte, flags Flags) ([]byte, int) {
 			removed++ // a C1 control character, U+0080 to U+009F
 		case n == 3 && flags&Ligatures != 0 && c == 0xEF && b[i+1] == 0xAC && b[i+2] <= 0x86:
 			// U+FB00 to U+FB06: the letters, by the series' rule.
-			dst = append(dst, gofastcore.Ligature(0xFB00+rune(b[i+2]-0x80))...)
+			dst = append(dst, ligature(b[i+2])...)
 		default:
 			dst = append(dst, b[i:i+n]...)
 		}

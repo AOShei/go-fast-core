@@ -12,11 +12,18 @@ func TestParseHeader(t *testing.T) {
 	msg := "From sender@x Tue Jan  1 00:00:00 2026\nSubject: a\r\n  folded\r\nX-Two : 2\r\n\r\nbody"
 	h, at, p := ParseHeader([]byte(msg), 0)
 	if len(h) != 2 || string(h[0].Value) != "a  folded" || h[1].Name != "X-Two" || msg[at:] != "body" || p != (Problems{}) {
-		t.Fatalf("got %q at %d, %+v", h, at, p)
+		t.Fatalf("got %+v at %d, %+v", h, at, p)
+	}
+	// Where each field stands: from its name to the end of its last line.
+	if f := h[0]; msg[f.Offset:f.Offset+f.Length] != "Subject: a\r\n  folded" {
+		t.Errorf("the subject spans %q", msg[f.Offset:f.Offset+f.Length])
+	}
+	if f := h[1]; msg[f.Offset:f.Offset+f.Length] != "X-Two : 2" {
+		t.Errorf("X-Two spans %q", msg[f.Offset:f.Offset+f.Length])
 	}
 	h, at, p = ParseHeader([]byte("A: 1\nnot a header\nB: 2\n"), 0)
 	if len(h) != 1 || !p.Malformed || !strings.HasPrefix("A: 1\nnot a header\nB: 2\n"[at:], "not a header") {
-		t.Fatalf("malformed: %q at %d %+v", h, at, p)
+		t.Fatalf("malformed: %+v at %d %+v", h, at, p)
 	}
 	_, at, p = ParseHeader([]byte("A: 1234567890\nB: 2\n\nbody"), 8)
 	if !p.Truncated || at != 8 {

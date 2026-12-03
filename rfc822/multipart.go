@@ -6,6 +6,7 @@ import "bytes"
 type Multipart struct {
 	Preamble []byte   // before the first boundary
 	Parts    [][]byte // each part: its header section and body
+	Offsets  []int    // where each part begins in the body split
 	Epilogue []byte   // after the closing boundary
 	// Closed is false when no closing boundary was found: the last part
 	// runs to the end of the body.
@@ -69,7 +70,7 @@ func split(body []byte, boundary string, maxParts int, anywhere bool) Multipart 
 		}
 		if start < 0 {
 			m.Preamble = body[:max(contentEnd, 0)]
-		} else if !m.add(body[start:max(contentEnd, start)], maxParts) {
+		} else if !m.add(body[start:max(contentEnd, start)], start, maxParts) {
 			return m
 		}
 		if closing {
@@ -85,16 +86,17 @@ func split(body []byte, boundary string, maxParts int, anywhere bool) Multipart 
 		m.Preamble = body
 		return m
 	}
-	m.add(body[start:], maxParts)
+	m.add(body[start:], start, maxParts)
 	return m
 }
 
-func (m *Multipart) add(part []byte, maxParts int) bool {
+func (m *Multipart) add(part []byte, offset, maxParts int) bool {
 	if len(m.Parts) >= maxParts {
 		m.More = true
 		return false
 	}
 	m.Parts = append(m.Parts, part)
+	m.Offsets = append(m.Offsets, offset)
 	return true
 }
 
@@ -147,7 +149,7 @@ func splitAnywhere(body []byte, boundary string, maxParts int) Multipart {
 		}
 		if start < 0 {
 			m.Preamble = body[:max(contentEnd, 0)]
-		} else if !m.add(body[start:max(contentEnd, start)], maxParts) {
+		} else if !m.add(body[start:max(contentEnd, start)], start, maxParts) {
 			return m
 		}
 		if closing {
@@ -162,6 +164,6 @@ func splitAnywhere(body []byte, boundary string, maxParts int) Multipart {
 		m.Preamble = body
 		return m
 	}
-	m.add(body[start:], maxParts)
+	m.add(body[start:], start, maxParts)
 	return m
 }

@@ -1,6 +1,7 @@
 package rfc822
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 )
@@ -55,6 +56,15 @@ func FuzzMIME(f *testing.F) {
 			}
 			if total > len(data) || len(m.Parts) > 100 {
 				t.Fatalf("split gave %d bytes in %d parts from %d", total, len(m.Parts), len(data))
+			}
+			// Each part stands in the body where its offset says.
+			if len(m.Offsets) != len(m.Parts) {
+				t.Fatalf("%d offsets for %d parts", len(m.Offsets), len(m.Parts))
+			}
+			for i, p := range m.Parts {
+				if o := m.Offsets[i]; o < 0 || o+len(p) > len(data) || !bytes.Equal(data[o:o+len(p)], p) {
+					t.Fatalf("part %d is not at %d", i, o)
+				}
 			}
 		}
 	})

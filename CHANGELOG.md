@@ -2,6 +2,15 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.3.2 (schema 0.4)
+
+- **Maps from decoded text back to the bytes it came from**, so that text a library decodes can be cited by the bytes of the file (go-fast-email gives its message bodies and headers byte offsets with them). Each steps through the input as its decoder does, remembers where the last call stopped (offsets asked for in increasing order cost one pass in all), and holds nothing in proportion to the input:
+  - `clean.StringMap`: `String`, and a `Map` from offsets in the string back to the bytes (line breaks, removed control characters, ligatures, trimming). `Append`'s ligature letters come from the same helper.
+  - `rfc822.NewTransferMap(encoding, body)`: for quoted-printable, stepped a line at a time as `QuotedPrintable` reads it (which now reads its lines with the same helper, `qpLineAt`; its output is the same as before, checked against the old code); for base64, counted six bits a character (`Source`, and `End` for where the text before an offset ends); nil, the identity, for any other encoding.
+  - `rfc822.DecodeCharsetMap(label, def, b)`: `DecodeCharsetDefault`, and a `CharsetMap` back to the bytes on each of its paths (charset's `Map`, repaired UTF-8, a set not known); `DecodeCharset`, `DecodeCharsetDefault` and `DecodeUTF16` share its code and return what they did.
+- **`rfc822.Field` has `Offset` and `Length`**: where the field stands in the message, from its name to the end of its last line, line break left out. **`rfc822.Multipart` has `Offsets`**: where each part begins in the body split.
+- Property tests for each map over random input (splitting the input at a mapped offset gives the text before and after it; quoted-printable between line starts, base64 from a group's start, decode to exactly the text between); the header and multipart fuzz targets check the new offsets (6.5 and 3.3 million inputs).
+
 ## v0.3.1 (schema 0.4)
 
 - **`OwnedBytes` and `BytesOf`: an embedded document already in memory is read without a second copy.** An extractor that hands a child bytes it gives up for good (a decoded attachment, an embedded object read out of its container) wraps them with `OwnedBytes(data)` instead of `bytes.NewReader(data)`; an extractor that reads its whole input into memory (go-fast-pdf) takes them with `BytesOf(r, size)` and reads them in place. Any other reader is read as before. Measured with a prototype in pdf, email and ooxml: over 1,089 emails each carrying one PDF of go-fast-pdf's tuning set as a base64 attachment, 15.0% fewer bytes allocated (1,287 to 1,094 MiB; 16.2% over the 561 held-out PDFs, run and counted only), time and instructions within 1%, output identical, also with email's released buffers overwritten.

@@ -23,7 +23,13 @@ func FuzzHeader(f *testing.F) {
 		s.ParseHeader([]byte("Other: "+strings.Repeat("x", len(data)%300)+"\n\tmore\nAnd: y\n\n"), 4096)
 		sh, sat, sp := s.ParseHeader(data, 4096)
 		if !reflect.DeepEqual(sh, h) || sat != at || sp != p {
-			t.Fatalf("with a scratch %q %d %+v, without %q %d %+v", sh, sat, sp, h, at, p)
+			t.Fatalf("with a scratch %+v %d %+v, without %+v %d %+v", sh, sat, sp, h, at, p)
+		}
+		// Each field stands where it says, beginning with its name.
+		for _, f := range h {
+			if f.Offset < 0 || f.Length < 0 || f.Offset+f.Length > len(data) || !strings.HasPrefix(string(data[f.Offset:f.Offset+f.Length]), f.Name) {
+				t.Fatalf("field %q at %d+%d of %d bytes", f.Name, f.Offset, f.Length, len(data))
+			}
 		}
 		// Under any smaller limit there are fields exactly when the first
 		// field begins below it.
