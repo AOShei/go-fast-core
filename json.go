@@ -786,6 +786,10 @@ func (w *jsonWriter) span(s *Span) {
 		w.key(`"href":`, false)
 		w.str(s.Href)
 	}
+	if s.Anchor != "" {
+		w.key(`"anchor":`, false)
+		w.str(s.Anchor)
+	}
 	if s.Display != 0 {
 		w.key(`"display":`, false)
 		w.display(s.Display)

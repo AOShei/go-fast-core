@@ -26,7 +26,7 @@ func AppendSpan(spans []Span, s Span) []Span {
 // one paragraph, a part of a longer slice.
 func extendLastSpan(spans []Span, s Span) bool {
 	if n := len(spans); n > 0 {
-		if last := &spans[n-1]; last.End == s.Start && last.Style == s.Style && last.Href == s.Href && last.Display == s.Display {
+		if last := &spans[n-1]; last.End == s.Start && last.Style == s.Style && last.Href == s.Href && last.Anchor == s.Anchor && last.Display == s.Display {
 			last.End = max(last.End, s.End)
 			return true
 		}
@@ -85,7 +85,7 @@ func (b *Block) SetDisplayWhole(reasons Display) {
 		kept := b.Spans[:0]
 		for _, s := range b.Spans {
 			s.Display &^= reasons
-			if s.Display != 0 || s.Style != 0 || s.Href != "" {
+			if s.Display != 0 || s.Style != 0 || s.Href != "" || s.Anchor != "" {
 				kept = append(kept, s)
 			}
 		}

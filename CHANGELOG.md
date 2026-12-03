@@ -5,6 +5,7 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 ## v0.3.3 (schema 0.4)
 
 - **`Part.Path`: where a part stands in a file that is a package of members** (JSON `path`, optional; an addition, so the schema stays 0.4). An EPUB chapter's member path, so that a link a block makes to another part of the same document (`Span.Href`, `Image.Href`), written with that part's `Path`, `#` and the fragment, can be followed to the part and to the block whose `Loc.Anchor` is the fragment: a note reference to its endnote in another chapter, and back (go-fast-html). `AppendJSON` writes it after `name`; `Validate` checks it as it checks `name`.
+- **`Span.Anchor`: an identifier the source gives a place inside a block** (JSON `anchor` on a span, optional, given with `Options.Spans` as links are): an HTML `id` on an element in a paragraph whose `Loc.Anchor` is another or none, such as a note reference that an endnote links back to. A link `Path#id` then lands on the block, or on the span, that has it. Spans with an anchor are kept, trimmed of white space and joined as spans with a link are (`blocktext`, `ExtendLastSpan`, the display-reason settling, `Validate`); spans with different anchors are never joined.
 
 ## v0.3.2 (schema 0.4)
 

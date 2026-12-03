@@ -276,7 +276,7 @@ func (b *Builder) record(spans []gofastcore.Span, start, end int, s *gofastcore.
 	}
 	if n := len(spans); n > 0 {
 		last := &spans[n-1]
-		if s.Display == 0 && last.Style == s.Style && last.Href == s.Href && last.Display == 0 && last.End <= start && blank(b.buf[last.End:start]) {
+		if s.Display == 0 && last.Style == s.Style && last.Href == s.Href && last.Anchor == s.Anchor && last.Display == 0 && last.End <= start && blank(b.buf[last.End:start]) {
 			last.End = max(last.End, end)
 			return spans
 		}
@@ -1068,7 +1068,7 @@ func (b *Builder) cheapest(w []byte, cand []int, mark, seen []bool, edge func(in
 func join(spans []gofastcore.Span) []gofastcore.Span {
 	out := spans[:0]
 	for _, sp := range spans {
-		if m := len(out); m > 0 && sp.Display != 0 && out[m-1] == (gofastcore.Span{Start: out[m-1].Start, End: sp.Start, Style: sp.Style, Href: sp.Href, Display: sp.Display}) {
+		if m := len(out); m > 0 && sp.Display != 0 && out[m-1] == (gofastcore.Span{Start: out[m-1].Start, End: sp.Start, Style: sp.Style, Href: sp.Href, Anchor: sp.Anchor, Display: sp.Display}) {
 			out[m-1].End = max(out[m-1].End, sp.End)
 			continue
 		}

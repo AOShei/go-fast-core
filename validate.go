@@ -299,15 +299,15 @@ func (v *validator) block(b *Block, bp string) {
 			v.bad("%s: range [%d,%d) splits a UTF-8 character", sp, s.Start, s.End)
 			continue
 		}
-		// A style or a link covers no white space at its ends, in every
-		// kind of block: the no-break spaces are white space here, as at
-		// the ends of block text. Display reasons alone cover what the
-		// file declared, white space included.
-		if s.Style != 0 || s.Href != "" {
+		// A style, a link or an anchor covers no white space at its ends,
+		// in every kind of block: the no-break spaces are white space here,
+		// as at the ends of block text. Display reasons alone cover what
+		// the file declared, white space included.
+		if s.Style != 0 || s.Href != "" || s.Anchor != "" {
 			first, _ := utf8.DecodeRuneInString(b.Text[s.Start:s.End])
 			last, _ := utf8.DecodeLastRuneInString(b.Text[s.Start:s.End])
 			if unicode.IsSpace(first) || unicode.IsSpace(last) {
-				v.bad("%s: range [%d,%d) has a style or link and starts or ends with white space", sp, s.Start, s.End)
+				v.bad("%s: range [%d,%d) has a style, link or anchor and starts or ends with white space", sp, s.Start, s.End)
 			}
 		}
 	}

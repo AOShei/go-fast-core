@@ -386,6 +386,12 @@ type Span struct {
 	End   int    `json:"end"`
 	Style Style  `json:"style,omitempty"`
 	Href  string `json:"href,omitempty"`
+	// Anchor is an identifier the source gives this range inside the
+	// block (an HTML id on an element in a paragraph, where the block's
+	// Loc.Anchor is another or none), so that a link to it (Href, a
+	// part's Path and "#" the anchor) lands on its place. Spans are given
+	// when Options.Spans asks for them, as links are.
+	Anchor string `json:"anchor,omitempty"`
 	// Display gives the reasons declared for this range when they apply to
 	// only part of the block. Every reason here is also in Block.Display.
 	Display Display `json:"display,omitempty"`

@@ -502,3 +502,21 @@ func TestSpanUnicodeSpace(t *testing.T) {
 		}
 	}
 }
+
+// An anchor span is kept as a link span is: trimmed to the text it
+// covers, and not joined to the next span with another anchor.
+func TestAnchorSpan(t *testing.T) {
+	var b Builder
+	b.AppendString("a", Collapse)
+	h := b.Open(gofastcore.Span{Anchor: "x"})
+	b.AppendString(" one ", Collapse)
+	b.Close(h)
+	h = b.Open(gofastcore.Span{Anchor: "y"})
+	b.AppendString("two", Collapse)
+	b.Close(h)
+	text, spans, _ := b.Finish()
+	want := []gofastcore.Span{{Start: 2, End: 5, Anchor: "x"}, {Start: 6, End: 9, Anchor: "y"}}
+	if text != "a one two" || !reflect.DeepEqual(spans, want) {
+		t.Errorf("%q %+v, want %+v", text, spans, want)
+	}
+}

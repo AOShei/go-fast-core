@@ -33,6 +33,9 @@ func TestAppendSpan(t *testing.T) {
 	if !extendLastSpan(all[1:], Span{Start: 2, End: 3, Style: StyleBold}) || all[1].End != 3 || all[0].End != 4 {
 		t.Errorf("extend: %+v", all)
 	}
+	if anchors := []Span{{Start: 0, End: 2, Anchor: "a"}}; extendLastSpan(anchors, Span{Start: 2, End: 4, Anchor: "b"}) || !extendLastSpan(anchors, Span{Start: 2, End: 4, Anchor: "a"}) || anchors[0].End != 4 {
+		t.Errorf("spans with other anchors joined, or with the same not: %+v", anchors)
+	}
 	if extendLastSpan(all[2:], Span{Start: 3, End: 4, Style: StyleBold}) || extendLastSpan(all, Span{Start: 3, End: 4, Href: "u"}) {
 		t.Errorf("extended where it should not")
 	}
