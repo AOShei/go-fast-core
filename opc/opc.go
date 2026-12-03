@@ -94,6 +94,11 @@ type Part struct {
 	// Bindings are namespace declarations in scope around the part, for a
 	// part that is the XML of an element of a larger document.
 	Bindings []xmlscan.Binding
+	// InFile says the part's content is bytes of the file, from Offset:
+	// the XML of a part of a Flat OPC document, read where it stands. A
+	// place in the part is then a place in the file (FileOffset).
+	InFile bool
+	Offset int64
 }
 
 // member is a part: one zip member, the pieces of an interleaved part in
@@ -933,4 +938,17 @@ func (p *Package) RelsWith(source string, s *xmlscan.Scanner) ([]Rel, error) {
 			return rels, nil
 		}
 	}
+}
+
+// FileOffset returns where the content of the named part begins in the
+// file, for a part whose content is bytes of the file (Part.InFile: Flat
+// OPC), so that a place in the part can be given as a place in the file;
+// ok is false for a member of a zip archive, whose places are in the
+// member.
+func (p *Package) FileOffset(name string) (off int64, ok bool) {
+	m := p.parts[Canonical(name)]
+	if m == nil || m.ext == nil || !m.ext.InFile {
+		return 0, false
+	}
+	return m.ext.Offset, true
 }
