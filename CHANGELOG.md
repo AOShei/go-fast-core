@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.3.1 (schema 0.4)
+
+- **`OwnedBytes` and `BytesOf`: an embedded document already in memory is read without a second copy.** An extractor that hands a child bytes it gives up for good (a decoded attachment, an embedded object read out of its container) wraps them with `OwnedBytes(data)` instead of `bytes.NewReader(data)`; an extractor that reads its whole input into memory (go-fast-pdf) takes them with `BytesOf(r, size)` and reads them in place. Any other reader is read as before. Measured with a prototype in pdf, email and ooxml: over 1,089 emails each carrying one PDF of go-fast-pdf's tuning set as a base64 attachment, 15.0% fewer bytes allocated (1,287 to 1,094 MiB; 16.2% over the 561 held-out PDFs, run and counted only), time and instructions within 1%, output identical, also with email's released buffers overwritten.
+
 ## v0.3.0 (schema 0.4)
 
 - **`Block.Language`: a code block's language is a field of the block, `"language"` in JSON, where it was `Attrs["language"]`** (schema 0.4). Six libraries set it (html, odf, msbin, ooxml, pdf, xml), and `Attrs` says to prefer a real field once two formats need a key. A block that has no other attribute now has no `attrs` map: on html's structured data (a JSON file of 20,000 members) building the map was about 5% of the time and two of the three allocations per block, and writing it another 5.5%. The renderers read the field. `Validate` rejects `Attrs["language"]`, so the old form cannot come back, and a language on any block other than code.
