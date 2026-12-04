@@ -459,7 +459,7 @@ func (r *renderer) markdown(b *Block, joined bool) {
 
 	case KindQuote:
 		prefix := strings.Repeat("> ", max(int(b.Level), 1))
-		r.lines(b.Text, prefix, prefix)
+		r.lines(withMarker(b, joined), prefix, prefix)
 
 	case KindCode:
 		fence := "```"
@@ -513,8 +513,24 @@ func (r *renderer) markdown(b *Block, joined bool) {
 		w.WriteString("\n$$")
 
 	default: // paragraph, caption, note, header, footer, unknown
-		r.lines(b.Text, "", "")
+		r.lines(withMarker(b, joined), "", "")
 	}
+}
+
+// withMarker is the text of a block whose kind has no place of its own
+// for a marker (a paragraph, quote, caption, note, header or footer), with
+// its marker, if it has one, in front of the first line: the label a
+// reader sees there ("À savoir", "Article 3"). A block run on to the one
+// before it has none of its own. In Markdown the line is escaped whole,
+// so a marker such as "1." does not make the paragraph a list.
+func withMarker(b *Block, joined bool) string {
+	if b.Marker == "" || joined {
+		return b.Text
+	}
+	if b.Text == "" {
+		return oneLine(b.Marker)
+	}
+	return oneLine(b.Marker) + " " + b.Text
 }
 
 // lines writes text with first before its first line and rest before
@@ -688,8 +704,11 @@ func (r *renderer) plain(b *Block, joined bool) {
 			}
 		}
 
-	default:
+	case KindImage, KindFormula, KindThematicBreak:
 		w.WriteString(b.Text)
+
+	default: // paragraph, quote, caption, note, header, footer, unknown
+		w.WriteString(withMarker(b, joined))
 	}
 }
 

@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.3 (schema 0.4)
+
+- **A paragraph's marker is written in front of it**, in Markdown and text, as `Block.Marker` has always said the renderers do ("It is kept out of Text, and the renderers put it back in front"): until now they did so only for headings, list items and footnotes. Any other block with text (paragraph, quote, caption, note, header, footer) now begins with its marker and a space; a block run on to the one before it has none of its own; in Markdown the line is escaped whole, so a marker such as `1.` does not make a list. Code, tables, images, formulas and breaks take none. **Changes Markdown and text output** where a library gives such markers: over the shared corpus only go-fast-xml does, in 3,273 files (dev and held-out), for the labels its profiles keep as markers: subsection numbers of legislation (`(1)`, `(a)`: 83,016 in the Canadian acts alone), patent paragraph numbers (`[0001]`), abstract section labels (`RESULTS`), speakers in plays (`HAMLET`), figure labels (`Figure 1.`), Service Public's boxes (`À savoir`, `Attention`). JSON is unchanged. Found by go-fast-xml's new benchmark. `TestParagraphMarker`.
+
 ## v0.4.2 (schema 0.4)
 
 - **`Table.ColLocs`** (JSON `col_locs`; the source-traceability audit's fix 10): where each column's values came from, for a source that can say it, as `RowLocs` does for rows: empty, or one location per column. A chart's table gives the cells each series plots, and the categories' cells for its category columns. **`Loc.Range` may name its sheet** (`Sheet1!B2:B10`, `'Q1 data'!A2:A9`, as the file writes it) where the cells are not in the block's part. Schema-compatible: a new optional field. `TestTableColLocs` (both JSON writers, round trip, Validate).
