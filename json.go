@@ -901,6 +901,15 @@ func (w *jsonWriter) table(t *Table) {
 		}
 		w.close(']', true)
 	}
+	if len(t.ColLocs) > 0 {
+		w.key(`"col_locs":`, false)
+		w.open('[')
+		for i := range t.ColLocs {
+			w.item(i)
+			w.location(&t.ColLocs[i])
+		}
+		w.close(']', true)
+	}
 	w.close('}', true)
 }
 

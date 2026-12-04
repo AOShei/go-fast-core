@@ -405,6 +405,20 @@ func (v *validator) table(t *Table, bp string) {
 		}
 		v.location(lp, &l)
 	}
+	width := 0
+	if len(t.Rows) > 0 {
+		width = len(t.Rows[0])
+	}
+	if n := len(t.ColLocs); n != 0 && n != width {
+		v.bad("%s: %d col_locs for %d columns", bp, n, width)
+	}
+	for c, l := range t.ColLocs {
+		lp := fmt.Sprintf("%s.table.col_locs[%d]", bp, c)
+		if l.BBox.X1 < l.BBox.X0 || l.BBox.Y1 < l.BBox.Y0 {
+			v.bad("%s: bbox has negative size", lp)
+		}
+		v.location(lp, &l)
+	}
 	if t.HeaderRows < 0 || t.HeaderRows > len(t.Rows) {
 		v.bad("%s: header_rows %d outside 0-%d", bp, t.HeaderRows, len(t.Rows))
 	}

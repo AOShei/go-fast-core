@@ -345,7 +345,9 @@ type Location struct {
 	// image of the part encloses the block.
 	BBox Rect `json:"bbox,omitzero"`
 	// Range is a cell range in A1 notation for blocks from a sheet,
-	// e.g. "B2:F40".
+	// e.g. "B2:F40". It names its sheet where the sheet is not the block's
+	// part ("Sheet2!B2:B10", "'Q1 data'!A2:A9", as the file writes it):
+	// the cells a chart's series plots (Table.ColLocs).
 	Range string `json:"range,omitempty"`
 	// Page is the page on which the program that saved the file last laid
 	// the block out, where the file records it (Word's last rendered page
@@ -431,7 +433,8 @@ type Span struct {
 //
 // A table is one block however large: it is never split by size or count
 // (README, Series conventions). Its place in the source is Loc.Range or
-// Loc.Offset, and each row's in RowLocs where the format has them.
+// Loc.Offset, each row's in RowLocs and each column's in ColLocs where
+// the format has them.
 type Table struct {
 	// HeaderRows is the number of leading rows that are column headers.
 	// It may be every row, where the file declares a table's only rows
@@ -455,6 +458,12 @@ type Table struct {
 	// empty, or has one entry per row in the order of Rows; a row with
 	// nothing to say has a zero Location. Block.Loc still covers the whole table.
 	RowLocs []Location `json:"row_locs,omitempty"`
+	// ColLocs says where each column's values came from, for a source that
+	// can say it: the cells a chart's series plots (Range, with its sheet:
+	// "Sheet1!B2:B10"), the categories' cells for a column of categories.
+	// It is empty, or has one entry per column; a column with nothing to
+	// say has a zero Location.
+	ColLocs []Location `json:"col_locs,omitempty"`
 }
 
 // CellDetail is what one cell of a table holds besides its displayed
