@@ -78,9 +78,11 @@ func Plain(b []byte) bool {
 func Append(dst, b []byte, flags Flags) ([]byte, int) {
 	removed := 0
 	for i := 0; i < len(b); {
-		// Most text is printable ASCII, which is kept as it is: a run of
-		// it is found eight bytes at a time and copied in one piece.
-		if n := printable(b[i:]); n > 0 {
+		// Most text needs nothing done: printable ASCII (found eight bytes
+		// at a time), and the characters beyond it that the conventions
+		// leave as they are. A stretch of it is found and copied in one
+		// piece.
+		if n := kept(b[i:], flags); n > 0 {
 			dst = append(dst, b[i:i+n]...)
 			i += n
 			if i == len(b) {
@@ -144,6 +146,60 @@ func Append(dst, b []byte, flags Flags) ([]byte, int) {
 // used as a name is a line of text, and in a script of three bytes a
 // character 512 bytes held only 170: 4 KiB holds any real one.
 const MaxLabel = 4 << 10
+
+// kept returns the length of the text b begins with that Append keeps
+// as it is: printable ASCII, and valid characters of two and three bytes
+// but those Append changes (U+0080 to U+009F and U+0085, the line and
+// paragraph separators U+2028 and U+2029, and with Ligatures U+FB00 to
+// U+FB06). Characters of four bytes, rarer, are left to Append's
+// general way.
+func kept(b []byte, flags Flags) int {
+	i := 0
+	for i < len(b) {
+		i += printable(b[i:])
+		if i == len(b) {
+			break
+		}
+		c := b[i]
+		switch {
+		case c >= 0xC3 && c <= 0xDF:
+			// U+00C0 to U+07FF: no character here is changed.
+			if i+1 < len(b) && b[i+1]&0xC0 == 0x80 {
+				i += 2
+				continue
+			}
+		case c == 0xC2:
+			// U+00A0 to U+00BF are kept; U+0080 to U+009F are not.
+			if i+1 < len(b) && b[i+1] >= 0xA0 && b[i+1] <= 0xBF {
+				i += 2
+				continue
+			}
+		case c >= 0xE0 && c <= 0xEF:
+			if i+2 >= len(b) || b[i+2]&0xC0 != 0x80 {
+				break
+			}
+			lo, hi := byte(0x80), byte(0xBF)
+			switch c {
+			case 0xE0:
+				lo = 0xA0 // not an overlong form
+			case 0xED:
+				hi = 0x9F // not a surrogate
+			}
+			d := b[i+1]
+			if d < lo || d > hi {
+				break
+			}
+			if c == 0xE2 && d == 0x80 && (b[i+2] == 0xA8 || b[i+2] == 0xA9) ||
+				c == 0xEF && d == 0xAC && b[i+2] <= 0x86 && flags&Ligatures != 0 {
+				break // a separator, or a ligature written as letters
+			}
+			i += 3
+			continue
+		}
+		break
+	}
+	return i
+}
 
 // printable returns the length of the run of printable ASCII (0x20 to
 // 0x7E) that b begins with.

@@ -224,7 +224,7 @@ func TestAppendAsByRunes(t *testing.T) {
 			check([]byte(s[i:]))
 		}
 	}
-	const pool = "ab \r\n\t\x01\x7f\x80\x85\x9f\xa0\xa8\xa9\xac\xbf\xc2\xc3\xe2\xef\xed\xf0\xf4\x90\xff"
+	const pool = "ab \r\n\t\x01\x7f\x80\x85\x9f\xa0\xa8\xa9\xac\xbf\xc2\xc3\xdf\xe0\xe1\xe2\xec\xee\xef\xed\xf0\xf4\x90\xff"
 	r := rand.New(rand.NewPCG(3, 4))
 	for range 100000 {
 		b := make([]byte, r.IntN(24))
@@ -264,4 +264,20 @@ func TestPlainByDefinition(t *testing.T) {
 			t.Fatalf("%d: Plain(%q) = %v, want %v", i, b, got, want)
 		}
 	}
+}
+
+// FuzzAppendAsByRunes holds Append to the reference on any input.
+func FuzzAppendAsByRunes(f *testing.F) {
+	f.Add([]byte("caf\u00e9 \u5317\u90e8\u2028x\ufb01\u0085\xed\xa0\x80\xe0\x80\x80"), true)
+	f.Fuzz(func(t *testing.T, b []byte, lig bool) {
+		var fl Flags
+		if lig {
+			fl = Ligatures
+		}
+		got, gn := Append(nil, b, fl)
+		want, wn := appendByRunes(nil, b, fl)
+		if string(got) != string(want) || gn != wn {
+			t.Fatalf("Append(%q, %d) = %q %d, want %q %d", b, fl, got, gn, want, wn)
+		}
+	})
 }
