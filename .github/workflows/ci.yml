@@ -86,6 +86,7 @@ jobs:
         target:
           - . FuzzDocumentJSON
           - . FuzzJSONMatchesEncodingJSON
+          - . FuzzPathOK
           - ./clean FuzzAppendAsByRunes
           - ./numfmt FuzzNumFmt
           - ./numfmt FuzzWhole

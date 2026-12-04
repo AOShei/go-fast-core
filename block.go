@@ -365,7 +365,7 @@ type Location struct {
 	// Path is the member of a package the offsets are in (a ZIP member
 	// such as "word/footnotes.xml", a stream of a compound file), where it
 	// is not the part's Path; "" for the source itself or the part's
-	// member.
+	// member. A name the file gives is a path only where PathOK holds.
 	Path string `json:"path,omitempty"`
 	// Offset and Length give the block's byte span in the source (or in
 	// the member Path or Part.Path names) for formats with one: text and

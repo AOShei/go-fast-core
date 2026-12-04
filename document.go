@@ -249,7 +249,7 @@ type Part struct {
 	// Href, an image's Href) is written with that part's Path, "#" and the
 	// fragment, so that it can be followed to the part, and to the block
 	// whose Loc.Anchor is the fragment or the span whose Anchor is.
-	// Optional.
+	// Optional; a name the file gives is a path only where PathOK holds.
 	Path string `json:"path,omitempty"`
 	// Width and Height give the part's coordinate space for Block.Loc.BBox,
 	// as the part is displayed. For PDF: the CropBox after /Rotate and
