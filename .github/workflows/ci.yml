@@ -86,6 +86,7 @@ jobs:
         target:
           - . FuzzDocumentJSON
           - . FuzzJSONMatchesEncodingJSON
+          - ./clean FuzzAppendAsByRunes
           - ./numfmt FuzzNumFmt
           - ./numfmt FuzzWhole
           - ./numfmt FuzzCache
