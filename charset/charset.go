@@ -250,8 +250,10 @@ func bom(b []byte) (Result, bool) {
 
 // SniffText decides the encoding of text that has no way to declare one
 // (Markdown, plain text): a byte order mark, else the transport-layer
-// label tr if it names an encoding decoded here, else UTF-8 if b is valid
-// UTF-8, else windows-1252.
+// label tr if it names an encoding decoded here, else UTF-16 without a
+// mark where its bytes show it, else UTF-8 if b is valid UTF-8, else the
+// encoding its bytes are recognised as where one is certain (detect.go),
+// or windows-1252 with Unknown set where none is.
 func SniffText(b []byte, tr string) Result {
 	if r, ok := bom(b); ok {
 		return r
@@ -273,8 +275,10 @@ func SniffText(b []byte, tr string) Result {
 	return r
 }
 
-// Sniff decides the encoding of b, given the transport-layer label tr
-// (empty for none).
+// SniffHTML decides the encoding of an HTML document b, given the
+// transport-layer label tr (empty for none): as SniffText, with the HTML
+// standard's prescan for a <meta> declaration (prescan.go) after the
+// label and before the bytes are looked at.
 func SniffHTML(b []byte, tr string) Result {
 	if r, ok := bom(b); ok {
 		return r

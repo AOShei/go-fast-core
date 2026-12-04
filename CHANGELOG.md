@@ -2,6 +2,11 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.7 (schema 0.4)
+
+- **`rfc822.Params` reads `start` past `MaxParams`**: multipart/related's `start` parameter, which names the root part (go-fast-email finds the root of a related body by it), is now in `rfc822.Used`, so it is read when it follows 64 other parameters, as `boundary` is. Before, a root named that late was not found. `TestParamsPastBound`.
+- Documentation brought in line with the code: the README and `Block`'s table give `Marker` for paragraphs, quotes, captions, notes, headers, footers and formulas, and say where the renderers write it (a formula's number after it, since v0.4.4); `ChildPlace` says `AttrChild` is the child's number, not its path; the render flags are six; the stored part and stored blocks are rendered with `StoredKinds` too; go-fast-ooxml gives `choices` notes; `part.no_text` is info in every library; the `-loc-markers` example's `path` is one a block has; the PDF example of format-specific settings names go-fast-pdf's real ones; the doc comments of `rfc822`'s `NormalizeCharset`, `KnownCharset`, `DecodeCharset` and `DecodeCharsetDefault`, and of `charset.SniffHTML`, name their functions, and `SniffText`'s says what it recognises.
+
 ## v0.4.6 (schema 0.4)
 
 - **`PathOK`**: whether a name taken from a file (a ZIP member, a storage or stream of a compound file, a package's part) can be given as a path (`Location.Path`, `Part.Path`, a child's `Source.Origin.Loc.Path`): valid UTF-8, not empty, with no control character. A file's names may hold anything, and `Validate` takes no control character but newline and tab in a string; libraries each checked names their own way, and some let C1 controls (U+0080 to U+009F) or U+0000 through, which fuzzing found in go-fast-msbin and go-fast-html. Each library now checks with this. `TestPathOK`; `FuzzPathOK` holds that every name it accepts is a path `Validate` takes, as a block's, a part's and a child's.

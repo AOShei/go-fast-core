@@ -8,18 +8,18 @@ import "slices"
 //
 //	Kind             Text                 Level           Other
 //	KindHeading      heading text         1-6             Marker
-//	KindParagraph    paragraph text       -               -
+//	KindParagraph    paragraph text       -               Marker
 //	KindListItem     item text, no marker nesting, from 1 Ordered, Marker
 //	KindTable        empty                -               Table
 //	KindImage        alt text / caption   -               Image
 //	KindCode         code, verbatim       -               Language
-//	KindQuote        quoted text          nesting, from 1 -
-//	KindCaption      caption text         -               -
+//	KindQuote        quoted text          nesting, from 1 Marker
+//	KindCaption      caption text         -               Marker
 //	KindFootnote     note text            -               Marker
-//	KindFormula      the formula          -               Attrs["notation"]
-//	KindNote         the note's text      -               Attrs: type, author, date, field
-//	KindHeader       running header       -               -
-//	KindFooter       running footer       -               -
+//	KindFormula      the formula          -               Marker (its number), Attrs["notation"]
+//	KindNote         the note's text      -               Marker, Attrs: type, author, date, field
+//	KindHeader       running header       -               Marker
+//	KindFooter       running footer       -               Marker
 //	KindThematicBreak empty               -               -
 //
 // A heading's Level is 1 to 6. A source with deeper levels (Word has nine)
@@ -156,7 +156,8 @@ const (
 	// sets no Display reason. Such a block is usually in the stored part,
 	// but stored data that belongs to a page, sheet or slide (a PDF page's
 	// scripts) stays in that part. The renderers leave out every block
-	// marked stored, wherever it is, unless RenderOptions.Stored is set.
+	// marked stored, wherever it is, unless RenderOptions.Stored is set or
+	// RenderOptions.StoredKinds names its kind.
 	AttrStored = "stored"
 	// AttrChild is set on the block that stands for an embedded document
 	// in its parent (an object's picture, a picture a message shows): the

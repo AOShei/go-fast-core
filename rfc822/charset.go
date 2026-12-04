@@ -43,7 +43,7 @@ type CharsetResult struct {
 	Undetermined bool
 }
 
-// Normalize returns the lowercase name of a charset label, without
+// NormalizeCharset returns the lowercase name of a charset label, without
 // quotes, spaces or an RFC 2231 language suffix.
 func NormalizeCharset(label string) string {
 	label = strings.ToLower(strings.Trim(strings.TrimSpace(label), `"'`))
@@ -74,24 +74,24 @@ func lookup(l string) (core.Encoding, bool) {
 	return core.Lookup(l)
 }
 
-// Known reports whether label names a character set this package decodes.
+// KnownCharset reports whether label names a character set this package decodes.
 func KnownCharset(label string) bool {
 	l := NormalizeCharset(label)
 	_, ok := lookup(l)
 	return ok || ascii[l]
 }
 
-// Decode returns b, in the character set label names, as UTF-8. It never
+// DecodeCharset returns b, in the character set label names, as UTF-8. It never
 // fails: what cannot be decoded is U+FFFD, and CharsetResult says so.
 func DecodeCharset(label string, b []byte) (string, CharsetResult) {
 	s, res, _ := decodeCharset(label, b, false)
 	return s, res
 }
 
-// DecodeDefault is Decode, but text that declares no character set or
+// DecodeCharsetDefault is DecodeCharset, but text that declares no character set or
 // US-ASCII (label) and is not UTF-8 is read in def, when def is not empty,
 // instead of in the set recognised from its bytes. Valid UTF-8 stays
-// UTF-8, as in Decode.
+// UTF-8, as in DecodeCharset.
 func DecodeCharsetDefault(label, def string, b []byte) (string, CharsetResult) {
 	s, res, _ := DecodeCharsetMap(label, def, b)
 	return s, res

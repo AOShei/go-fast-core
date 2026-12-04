@@ -169,7 +169,8 @@ type Source struct {
 // ChildPlace is where an embedded document stands in the document that holds
 // it, so that a passage of the child can be traced to the parent and to
 // its place there. The parent's block that stands for it, if any, has
-// Attrs[AttrChild] = Path.
+// Attrs[AttrChild] set to its number among that document's Children, the
+// last element of Path.
 type ChildPlace struct {
 	// Path is the child's place among the children, counted from 1, a
 	// child's child after a dot: "3", "3.1", as the renderers label them.
