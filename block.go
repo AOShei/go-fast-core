@@ -80,9 +80,14 @@ type Block struct {
 	// Marker is the label a reader sees in front of the block, as it
 	// appeared, when the source provides or defines one: the label of a
 	// list item ("3.", "(a)", "4.2.1"), the number of a numbered heading
-	// ("2.3"), the mark of a footnote ("1", "*"). It is content: a
-	// contract refers to "clause 4.2". It is kept out of Text, and the
-	// renderers put it back in front.
+	// ("2.3"), the mark of a footnote ("1", "*"), the label of a box or
+	// a clause ("À savoir", "Article 3"). It is content: a contract refers
+	// to "clause 4.2". It is kept out of Text, and the renderers put it
+	// back in front: of a heading, list item or footnote in their own
+	// form, of any other block that has text (paragraph, quote, caption,
+	// note, header, footer) followed by a space; a block run on to the one
+	// before it has none of its own. Code, tables, images, formulas and
+	// breaks take none.
 	Ordered bool   `json:"ordered,omitempty"`
 	Marker  string `json:"marker,omitempty"`
 
