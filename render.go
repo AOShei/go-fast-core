@@ -508,9 +508,24 @@ func (r *renderer) markdown(b *Block, joined bool) {
 		w.WriteString("---")
 
 	case KindFormula:
+		// Its marker is its number: inside the display as \tag* where
+		// the formula is LaTeX (drawn at the right, as given), else on the
+		// line after it.
+		mark := ""
+		if b.Marker != "" && !joined {
+			mark = oneLine(b.Marker)
+		}
+		tag := mark != "" && b.Attrs[AttrNotation] == NotationLaTeX && !strings.ContainsAny(mark, "{}\\")
 		w.WriteString("$$\n")
 		w.WriteString(b.Text)
+		if tag {
+			w.WriteString(" \\tag*{" + mark + "}")
+		}
 		w.WriteString("\n$$")
+		if mark != "" && !tag {
+			w.WriteByte('\n')
+			w.WriteString(escapeLine(mark))
+		}
 
 	default: // paragraph, caption, note, header, footer, unknown
 		r.lines(withMarker(b, joined), "", "")
@@ -704,7 +719,15 @@ func (r *renderer) plain(b *Block, joined bool) {
 			}
 		}
 
-	case KindImage, KindFormula, KindThematicBreak:
+	case KindFormula:
+		// Its marker is its number, after it, as printed equations have it.
+		w.WriteString(b.Text)
+		if b.Marker != "" && !joined {
+			w.WriteByte(' ')
+			w.WriteString(oneLine(b.Marker))
+		}
+
+	case KindImage, KindThematicBreak:
 		w.WriteString(b.Text)
 
 	default: // paragraph, quote, caption, note, header, footer, unknown
