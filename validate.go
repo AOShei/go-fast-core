@@ -189,7 +189,7 @@ func (v *validator) document(d *Document, path string, top bool) {
 			v.bad("%s: negative size", pp)
 		}
 		v.words(pp+".name", p.Name)
-		v.words(pp+".path", p.Path)
+		v.text(pp+".path", p.Path) // a name to follow, as a Location's Path: not prose
 		v.warnings(pp+".warnings", p.Warnings)
 		if p.Blocks == nil {
 			v.bad("%s: blocks is nil; call Part.Finish, so that JSON has [] and not null", pp)
