@@ -85,9 +85,10 @@ type Block struct {
 	// to "clause 4.2". It is kept out of Text, and the renderers put it
 	// back in front: of a heading, list item or footnote in their own
 	// form, of any other block that has text (paragraph, quote, caption,
-	// note, header, footer) followed by a space; a block run on to the one
-	// before it has none of its own. Code, tables, images, formulas and
-	// breaks take none.
+	// note, header, footer) followed by a space; of a formula, its number,
+	// after it (in Markdown, as `\tag*` inside a LaTeX display, else on the
+	// line after); a block run on to the one before it has none of its
+	// own. Code, tables, images and breaks take none.
 	Ordered bool   `json:"ordered,omitempty"`
 	Marker  string `json:"marker,omitempty"`
 

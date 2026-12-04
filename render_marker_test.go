@@ -43,3 +43,34 @@ func TestParagraphMarker(t *testing.T) {
 		}
 	}
 }
+
+// A formula's marker is its number: after it in text; in Markdown inside
+// a LaTeX display as \tag*, else on the line after the display; a
+// continued piece has none of its own.
+func TestFormulaMarker(t *testing.T) {
+	d := New("test")
+	p := Part{Kind: PartPage, Number: 1}
+	p.Blocks = []Block{
+		{Kind: KindFormula, Marker: "(1)", Text: `x^2+y^2`, Attrs: map[string]string{AttrNotation: NotationLaTeX}},
+		{Kind: KindFormula, Marker: "(2)", Text: "yij=xij+eij", Attrs: map[string]string{AttrNotation: NotationPlain}},
+		{Kind: KindFormula, Marker: "{3}", Text: `a+b`, Attrs: map[string]string{AttrNotation: NotationLaTeX}},
+		{Kind: KindFormula, Text: "no number", Attrs: map[string]string{AttrNotation: NotationPlain}},
+	}
+	p.Finish()
+	d.Parts = append(d.Parts, p)
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	text := d.Text()
+	for _, want := range []string{"x^2+y^2 (1)", "yij=xij+eij (2)", "a+b {3}", "no number"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q:\n%s", want, text)
+		}
+	}
+	md := d.Markdown()
+	for _, want := range []string{"$$\nx^2+y^2 \\tag*{(1)}\n$$", "$$\nyij=xij+eij\n$$\n(2)", "$$\na+b\n$$\n{3}", "$$\nno number\n$$"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("Markdown lacks %q:\n%s", want, md)
+		}
+	}
+}
