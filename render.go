@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // RenderOptions controls Markdown and plain-text output. The zero value
@@ -30,6 +31,18 @@ type RenderOptions struct {
 	// in the rendered text: "<!-- page 3 -->" in Markdown, "[page 3]" in
 	// plain text.
 	PartMarkers bool
+	// LocMarkers emits a line before each block that has a place
+	// (Block.Loc), so that a citation survives chunking of the rendered
+	// text: the block's part, then its Loc's fields under their JSON
+	// names, "<!-- loc page 3 bbox=72,90,540,130 -->" in Markdown (a
+	// comment, not shown), "[loc body 1 offset=1234 length=310]" in plain
+	// text. offset is written whenever length is, 0 included. A value
+	// with a space, a quote, "=", "]" or "--" is written quoted, as Go
+	// quotes strings. A block run on to the one before it (a continued
+	// paragraph or table) is part of that block's text and gets no line
+	// of its own. In Markdown the line ends a list or quote: the items
+	// after it begin another.
+	LocMarkers bool
 	// ExcludeDisplay leaves out content the file declares with any of the
 	// given reasons. The default is to include everything. Excluding
 	// DisplayNoInk also leaves out the searchable text layer of scanned
@@ -189,10 +202,12 @@ type renderer struct {
 	// written: a continued block that continues that block is written
 	// before them, joined to it (see block). flushing is set while they
 	// are written.
-	held     []*Block
+	held     []heldBlock
 	flushing bool
 	// inStored is set while the blocks of the stored part are written.
 	inStored bool
+	// cur is the part whose blocks are being written (LocMarkers).
+	cur *Part
 }
 
 // storedWanted reports whether the options include stored data of the
@@ -267,6 +282,7 @@ func (r *renderer) part(p *Part) {
 		r.inStored = true
 		defer func() { r.inStored = false }()
 	}
+	r.cur = p
 	if r.opts.PartMarkers {
 		label := p.Kind.String() + " " + strconv.Itoa(p.Number)
 		if p.Name != "" {
@@ -345,7 +361,7 @@ func (r *renderer) block(b *Block) {
 	if b.Kind == KindFootnote && !r.flushing && (len(r.held) > 0 || r.prev != KindInvalid && r.prev != KindFootnote) {
 		// Held as the document gives it: written later through block
 		// again, which takes the same steps to the same block.
-		r.held = append(r.held, orig)
+		r.held = append(r.held, heldBlock{orig, r.cur})
 		return
 	}
 	// A continued table is run on to the one before it if it has the
@@ -356,6 +372,9 @@ func (r *renderer) block(b *Block) {
 		linked := r.linked
 		r.flushHeld()
 		r.linked = linked
+	}
+	if r.opts.LocMarkers && !joined && b.Loc != (Location{}) {
+		r.marker(locLabel(r.cur, &b.Loc))
 	}
 	switch {
 	case !r.any:
@@ -378,18 +397,26 @@ func (r *renderer) block(b *Block) {
 	}
 }
 
+// heldBlock is a footnote held back, and the part it stands in.
+type heldBlock struct {
+	b    *Block
+	part *Part
+}
+
 // flushHeld writes the footnotes held back, in order.
 func (r *renderer) flushHeld() {
 	if len(r.held) == 0 {
 		return
 	}
-	held, inStored := r.held, r.inStored
+	held, inStored, cur := r.held, r.inStored, r.cur
 	// Each footnote passed the checks of block where it stood; the stored
 	// part may have begun since, which must not leave it out.
 	r.held, r.inStored, r.flushing = nil, false, true
-	for _, b := range held {
-		r.block(b)
+	for _, h := range held {
+		r.cur = h.part // its place is in the part it stood in
+		r.block(h.b)
 	}
+	r.cur = cur
 	r.inStored, r.flushing = inStored, false
 	clear(held)
 	r.held = held[:0]
@@ -814,4 +841,54 @@ func childLabel(c *Document, path, parent string) string {
 		label += " in " + oneLine(parent)
 	}
 	return label
+}
+
+// locLabel is the label of a block's place for LocMarkers: "loc", the
+// part's kind and number, and the fields of l under their JSON names, in
+// their JSON order.
+func locLabel(p *Part, l *Location) string {
+	var b strings.Builder
+	b.WriteString("loc")
+	if p != nil {
+		b.WriteString(" " + p.Kind.String() + " " + strconv.Itoa(p.Number))
+	}
+	num := func(key string, v int64) {
+		b.WriteString(" " + key + "=" + strconv.FormatInt(v, 10))
+	}
+	str := func(key, v string) {
+		if v == "" || strings.ContainsAny(v, " \t\n\r\"=]") || strings.Contains(v, "--") || !utf8.ValidString(v) ||
+			strings.IndexFunc(v, func(c rune) bool { return c < 0x20 || c == 0x7F }) >= 0 {
+			v = strconv.Quote(v)
+		}
+		b.WriteString(" " + key + "=" + v)
+	}
+	if l.BBox != (Rect{}) {
+		f := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+		b.WriteString(" bbox=" + f(l.BBox.X0) + "," + f(l.BBox.Y0) + "," + f(l.BBox.X1) + "," + f(l.BBox.Y1))
+	}
+	if l.Range != "" {
+		str("range", l.Range)
+	}
+	if l.Page != 0 {
+		num("page", int64(l.Page))
+	}
+	if l.Path != "" {
+		str("path", l.Path)
+	}
+	if l.Offset != 0 || l.Length != 0 {
+		num("offset", l.Offset)
+	}
+	if l.Length != 0 {
+		num("length", l.Length)
+	}
+	if l.Chars != 0 || l.CharsLength != 0 {
+		num("chars", l.Chars)
+	}
+	if l.CharsLength != 0 {
+		num("chars_length", l.CharsLength)
+	}
+	if l.Anchor != "" {
+		str("anchor", l.Anchor)
+	}
+	return b.String()
 }

@@ -14,6 +14,7 @@ import (
 //	-furniture                  Furniture
 //	-stored[=kinds]             Stored, StoredKinds
 //	-part-markers               PartMarkers
+//	-loc-markers                LocMarkers
 //	-exclude-display[=reasons]  ExcludeDisplay
 //	-children[=false|separate]  Children (default true), Separate
 //
@@ -22,6 +23,7 @@ import (
 type RenderFlags struct {
 	furniture   bool
 	partMarkers bool
+	locMarkers  bool
 	children    childrenFlag
 	stored      storedFlag
 	exclude     displayFlag
@@ -36,6 +38,8 @@ func AddRenderFlags(fs *flag.FlagSet) *RenderFlags {
 		"in Markdown and text, include stored data (data the file keeps but shows nowhere): all of it, or with =kinds only those kinds (such as markup_comment, field_code, macro)")
 	fs.BoolVar(&f.partMarkers, "part-markers", false,
 		"in Markdown and text, put a line before each part saying which part it is")
+	fs.BoolVar(&f.locMarkers, "loc-markers", false,
+		"in Markdown and text, put a line before each block saying where it is in the source (its part, then page, box, cell range, member, byte offset and length, characters, anchor, as the JSON's loc gives them), so that a chunk keeps its citation")
 	fs.Var(&f.exclude, "exclude-display",
 		"in Markdown and text, leave out what the file declares not displayed: all of it, or with =reasons only those reasons ("+strings.Join(displayNames[:], ", ")+"); JSON always has everything")
 	f.children.on = true
@@ -51,6 +55,7 @@ func (f *RenderFlags) Apply(o *RenderOptions) {
 	o.Stored = f.stored.all
 	o.StoredKinds = slices.Clone(f.stored.kinds)
 	o.PartMarkers = f.partMarkers
+	o.LocMarkers = f.locMarkers
 	o.ExcludeDisplay = f.exclude.reasons
 	o.Children = f.children.on && !f.children.separate
 }
