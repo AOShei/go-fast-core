@@ -16,7 +16,9 @@ import (
 // MHTML files (Chromium's "relaxed" parameters). RFC 2231 continuations
 // and charsets are not joined or decoded: MHTML files written by
 // browsers do not use them, and such a parameter is kept under its name
-// as written ("name*0").
+// as written ("name*0"). Past MaxParams parameters only those in Used
+// are kept, read to the end of the value as Params reads them: the others
+// are not used, so nothing is lost.
 func ParamsRelaxed(raw []byte) (string, map[string]string) {
 	s := string(bytes.TrimSpace(raw))
 	i := strings.IndexByte(s, ';')
@@ -26,7 +28,7 @@ func ParamsRelaxed(raw []byte) (string, map[string]string) {
 	value := strings.ToLower(strings.TrimSpace(s[:i]))
 	params := map[string]string{}
 	rest := s[i+1:]
-	for rest != "" && len(params) < MaxParams {
+	for rest != "" {
 		rest = strings.TrimLeft(rest, " \t\r\n;")
 		eq := strings.IndexAny(rest, "=;")
 		if eq < 0 {
@@ -67,7 +69,7 @@ func ParamsRelaxed(raw []byte) (string, map[string]string) {
 		if name == "" {
 			continue
 		}
-		if _, dup := params[name]; !dup {
+		if _, dup := params[name]; !dup && (len(params) < MaxParams || used(name)) {
 			params[name] = v
 		}
 	}
