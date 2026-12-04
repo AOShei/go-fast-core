@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.5 (schema 0.4)
+
+- **`clean.Append` copies a whole stretch of text it keeps at once**: printable ASCII as before, and now the characters of two and three bytes it leaves as they are, found together, where it copied each accented letter by itself and read each three-byte character through the general decoder. 24% faster on French (4.3 to 5.3 GB/s) and twice as fast on Japanese (0.63 to 1.24 GB/s), the same on plain English (`BenchmarkAppend`). In a whole extraction it is a small share: 0.4% less time on 5,670 French XML files of the shared corpus (go-fast-xml, one core), 0.1% on the 9,835 pages of go-fast-html's benchmark; the text byte for byte the same. Its output is the same as the character-by-character reference by construction (`TestAppendAsByRunes`, its random inputs now with every lead byte the new path checks) and by 52 million fuzz inputs (`FuzzAppendAsByRunes`, new).
+
 ## v0.4.4 (schema 0.4)
 
 - **A formula's number is in the Markdown and text** (its `Block.Marker`, as v0.4.3 did for paragraphs): after the formula in text (`yij=xij+eij (1)`, as printed equations have it); in Markdown inside a LaTeX display as `\tag*{(1)}` (drawn at the right, as given), and for another notation, or a number holding `{`, `}` or `\`, on the line after the display. A continued piece has none of its own. **Changes Markdown and text output** where a library numbers formulas: over the shared corpus only go-fast-xml does, for 91 equations of scholarly articles (JATS). JSON unchanged. `TestFormulaMarker`.
