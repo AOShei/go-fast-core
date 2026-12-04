@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.2 (schema 0.4)
+
+- **Places in the Markdown and text output** (`RenderOptions.LocMarkers`, flag `-loc-markers` in `AddRenderFlags`; the source-traceability audit's fix 4). Many pipelines chunk the rendered text, not the JSON, and lost every place: now a line before each block that has a place gives its part (kind and number) and its `Loc`'s fields under their JSON names, in their JSON order: `<!-- loc page 3 bbox=72,90.5,540,130 -->` in Markdown, `[loc body 1 path=word/footnotes.xml offset=20 length=8]` in text. `offset` is written whenever `length` is (0 included), `chars` whenever `chars_length` is; a value with a space, quote, `=`, `]`, `--` or a control character is quoted as Go quotes strings. A block run on to the one before it gets no line (its text is in that block's); a held footnote keeps its own part's label. Off by default; nothing else changes. `TestLocMarkers`, `TestLocMarkersFootnote`; the render fuzz target renders with it (40 million inputs).
+
 ## v0.4.1 (schema 0.4)
 
 - **A child written as a document of its own names itself.** `WriteMarkdown`, `WriteText`, `Markdown` and `Text` of a document whose `Source.Origin.Path` is set (`Document.Separate`) begin with the line the renderers write before a nested child, with the document it is in: `<!-- child 2.1: report.pdf in mail.eml -->`, `[child 2.1: report.pdf in mail.eml]`. So `-children=separate` in Markdown and text keeps each document's start and origin visible. A document an extractor made (no `Path`) renders as before. `TestSeparateRender`.

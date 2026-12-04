@@ -26,7 +26,7 @@ func TestRenderFlagsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := RenderOptions{Children: true}
-	if o.Furniture != want.Furniture || o.Stored || o.StoredKinds != nil || o.PartMarkers ||
+	if o.Furniture != want.Furniture || o.Stored || o.StoredKinds != nil || o.PartMarkers || o.LocMarkers ||
 		o.ExcludeDisplay != 0 || !o.Children {
 		t.Fatalf("defaults: got %+v, want %+v", o, want)
 	}
@@ -62,8 +62,8 @@ func TestRenderFlagsValues(t *testing.T) {
 			t.Errorf("%v: got stored %v %v, exclude %v", c.args, o.Stored, o.StoredKinds, o.ExcludeDisplay)
 		}
 	}
-	o, err := parseRenderFlags(t, "-furniture", "-part-markers", "-children=false")
-	if err != nil || !o.Furniture || !o.PartMarkers || o.Children {
+	o, err := parseRenderFlags(t, "-furniture", "-part-markers", "-loc-markers", "-children=false")
+	if err != nil || !o.Furniture || !o.PartMarkers || !o.LocMarkers || o.Children {
 		t.Errorf("bool flags: %+v, %v", o, err)
 	}
 }
