@@ -64,9 +64,11 @@ var (
 // for text, structure and a block for every image, for the whole input,
 // using all CPUs.
 //
-// Settings that only one format understands (for PDF: memory mapping, a
-// cache budget) do not belong here. They are fields on that library's
-// extractor value, e.g. (&gofastpdf.Extractor{...}).Extract(...).
+// Settings that only one format understands (for PDF: the most one
+// stream may decode to, the cache budgets, whether tables are found by
+// their rules, whether text outside the page is left out) do not belong
+// here. They are fields on that library's extractor value, e.g.
+// (&gofastpdf.Extractor{...}).Extract(...).
 type Options struct {
 	// Workers bounds the goroutines used inside a single document
 	// (e.g. PDF pages). 0 means runtime.GOMAXPROCS(0). Pipelines that

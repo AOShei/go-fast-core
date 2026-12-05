@@ -15,7 +15,7 @@ const MaxPiece = 999
 
 // Used lists the parameters the reader of a message uses: past MaxParams
 // these are still read, the others are not.
-var Used = []string{"boundary", "charset", "name", "filename", "format", "delsp", "access-type", "url", "site"}
+var Used = []string{"boundary", "start", "charset", "name", "filename", "format", "delsp", "access-type", "url", "site"}
 
 func used(name string) bool {
 	for _, u := range Used {

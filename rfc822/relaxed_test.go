@@ -23,6 +23,25 @@ func TestParamsRelaxed(t *testing.T) {
 	}
 }
 
+// TestParamsRelaxedPastBound: past MaxParams parameters the ones the
+// reader uses (Used) are still read, the first of a name kept, and the
+// others are not.
+func TestParamsRelaxedPastBound(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("multipart/related")
+	for i := range MaxParams {
+		fmt.Fprintf(&b, "; x%d=%d", i, i)
+	}
+	b.WriteString(`; start="<root@x>"; boundary="b1"; x64=64; start="<other@x>"`)
+	v, p := ParamsRelaxed(b.Bytes())
+	if v != "multipart/related" || p["start"] != "<root@x>" || p["boundary"] != "b1" || p["x0"] != "0" || p["x63"] != "63" {
+		t.Fatalf("got %q %q", v, p)
+	}
+	if _, ok := p["x64"]; ok {
+		t.Fatalf("x64 past the bound was kept: %q", p)
+	}
+}
+
 func TestSplitAnywhere(t *testing.T) {
 	m := SplitAnywhere([]byte("pre--b\r\nA\r\n\r\none--b\r\nB\r\n\r\ntwo\r\n--b--\r\nepi"), "b", 10)
 	if len(m.Parts) != 2 || !m.Closed || string(m.Parts[0]) != "A\r\n\r\none" || string(m.Epilogue) != "epi" {

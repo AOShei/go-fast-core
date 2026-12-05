@@ -94,6 +94,17 @@ func TestParamsPastBound(t *testing.T) {
 	if c != (Cuts{Pieces: 1}) {
 		t.Fatalf("cuts %+v", c)
 	}
+	// multipart/related's start, which names the root part, is read
+	// past the bound too.
+	b.Reset()
+	b.WriteString("multipart/related")
+	for i := range MaxParams {
+		fmt.Fprintf(&b, "; x%d=%d", i, i)
+	}
+	b.WriteString(`; boundary="b2"; start="<root@x>"`)
+	if _, p, _ := Params([]byte(b.String()), nil); p["start"] != "<root@x>" || p["boundary"] != "b2" {
+		t.Fatalf("start past the bound: %q", p)
+	}
 	// Under the bound nothing is counted.
 	if _, _, c := Params([]byte(`text/plain; a=1; name*5="x"; name*abc="y"`), nil); c != (Cuts{}) {
 		t.Fatalf("cuts under the bound: %+v", c)

@@ -14,7 +14,7 @@ import "github.com/AOShei/go-fast-core" // package gofastcore
 
 - **Naming.** Every package carries the brand prefix: `gofastcore`, `gofastpdf`, `gofasthtml`. No package in the series shares a name with a standard library package, so callers never need an import alias.
 - **Layout.** A library's public API is in its module root. Implementation goes under `internal/`, the CLI under `cmd/`. No `pkg/` directory.
-- **Format-specific settings.** `Options` holds only what every format understands. Settings for one format (for PDF: memory mapping, a cache budget) are fields on that library's extractor value: `(&gofastpdf.Extractor{...}).Extract(...)`.
+- **Format-specific settings.** `Options` holds only what every format understands. Settings for one format (for PDF: the most one stream may decode to, the cache budgets, whether tables are found by their rules, whether text outside the page is left out) are fields on that library's extractor value: `(&gofastpdf.Extractor{...}).Extract(...)`.
 - **Dependencies.** `go-fast-core` imports only the standard library. A library's package imports only the standard library and `go-fast-core`, never another extractor; its command may import another go-fast extractor to hand on embedded documents (see [Embedded documents](#embedded-documents)), but only lightly and only one way: no two modules of the series may depend on each other, directly or through others. Core is the hub, and routing between formats is the umbrella command `gofast`'s; a library's command that meets an embedded document it cannot read lists it and leaves it to `gofast`. Any other dependency must be challenged.
 - **Go version.** Every module of the series requires the oldest Go release the Go team still supports (it supports the two newest), and its CI tests that release and the latest stable one. When Go ships a new release, each module raises its minimum at its next release. Today that is Go 1.26. The JSON a document is written as does not depend on the toolchain (see JSON).
 - **Pinned versions.** A library requires `go-fast-core`, and a command other go-fast modules, at a tag or at the pseudo-version of a pushed commit. No `replace` directive or `go.work` file is committed.
@@ -46,17 +46,17 @@ A block has a `Kind`, usually `Text`, and kind-specific fields:
 | Kind | Text | Level | Other fields |
 |---|---|---|---|
 | `heading` | heading text | 1–6 | `Marker` for a numbered heading; `Attrs["level"]` if the source level is deeper than 6; `Attrs["style"]` `title` or `subtitle` for a heading the paragraph style Title or Subtitle made |
-| `paragraph` | paragraph text | | |
+| `paragraph` | paragraph text | | `Marker` |
 | `list_item` | item text without the marker | nesting depth, from 1 | `Ordered`, `Marker` |
 | `table` | empty | | `Table` (rows of cell strings, header row count, which may be every row where the file declares a table's only rows headers, merges, details of cells); `Attrs`: `name`, `role` (`chart`, `pivot`), for a chart `chart`, `x_axis`, `y_axis` |
 | `image` | alt text or description | | `Image` (id, MIME, pixel size, optional bytes, the address the image links to when it is a link) |
 | `code` | verbatim code | | `Language` |
-| `quote` | quoted text | nesting depth, from 1 | |
-| `caption` | caption text | | |
+| `quote` | quoted text | nesting depth, from 1 | `Marker` |
+| `caption` | caption text | | `Marker` |
 | `footnote` | note text | | `Marker` |
-| `formula` | LaTeX, UnicodeMath or plain text | | `Attrs["notation"]`: `latex`, `unicodemath`, `plain` |
-| `note` | speaker note, comment, text removed by a tracked change, field instruction, or the values of a drop-down list | | `Attrs`: `type`, `author`, `date`, `field` |
-| `header`, `footer` | running page header/footer | | |
+| `formula` | LaTeX, UnicodeMath or plain text | | `Marker` (its number); `Attrs["notation"]`: `latex`, `unicodemath`, `plain` |
+| `note` | speaker note, comment, text removed by a tracked change, field instruction, or the values of a drop-down list | | `Marker`; `Attrs`: `type`, `author`, `date`, `field` |
+| `header`, `footer` | running page header/footer | | `Marker` |
 | `thematic_break` | empty | | |
 
 A `thematic_break` is a break between topics or scenes that the source declares: an HTML `<hr>`, a Markdown `---`, Word's horizontal line, an empty paragraph in LibreOffice's Horizontal Line paragraph style (`Horizontal_20_Line`, which is how LibreOffice writes an `<hr>`). A named style counts as a declaration, as a heading style does. It is always `native`: a bordered or ruled paragraph, a drawn line or a row of asterisks is formatting, not a declared break, and no break is inferred from it (`Validate` rejects an `inferred` one). It is a boundary a chunker can split on. It has no text, is never `Continued`, and `Markdown()` writes it as `---`; `Text()` writes nothing for it, since blocks are already separated by a blank line. Page, column and section breaks are layout, not content, and are not emitted as blocks: a paged format already has its pages as parts.
@@ -74,7 +74,7 @@ A part may carry `Path`: where it stands in a file that is a package of members 
 
 ### Labels, notes and deep headings
 
-- **`Marker` is the label a reader sees in front of a block**: the label of a list item (`3.`, `(a)`, `4.2.1`), the number of a numbered heading (`2.3`), the mark of a footnote. It is content (a contract refers to "clause 4.2"), it is kept out of `Text`, and `Markdown()` and `Text()` put it back in front: `## 2.3 Scope`.
+- **`Marker` is the label a reader sees with a block**: the label of a list item (`3.`, `(a)`, `4.2.1`), the number of a numbered heading (`2.3`), the mark of a footnote, the label of a box or a clause (`À savoir`, `Article 3`), a formula's number. It is content (a contract refers to "clause 4.2"), it is kept out of `Text`, and `Markdown()` and `Text()` put it back: in front of a heading, list item or footnote in their own form (`## 2.3 Scope`), in front of any other block with text followed by a space, and after a formula (in Markdown as `\tag*{(1)}` inside a LaTeX display, else on the line after). A block run on to the one before it has none of its own. Code, tables, images and breaks take none.
 - **`note` blocks say what they are in `Attrs`**, under keys every format spells the same way (constants `AttrNoteType`, `AttrAuthor`, `AttrDate`):
 
   | `type` | Meaning |
@@ -203,7 +203,7 @@ Shared codes (constants `Warn*`):
 | Code | What happened |
 |---|---|
 | `part.failed` | The part could not be parsed; its blocks are missing or incomplete |
-| `part.no_text` | The part was parsed and contains no text and no images. Info: nothing is missing from the output, the part has none (five of the eight libraries gave it so; html, xml and odf gave warning, and change) |
+| `part.no_text` | The part was parsed and contains no text and no images. Info: nothing is missing from the output, the part has none |
 | `part.image_only` | The part was parsed and contains no text, but does contain image content. Reported whatever `Options.Images` is set to |
 | `text.tracked_changes` | The part has tracked changes. Its text is given as if all were accepted; each deletion is kept as a `note` block of type `deletion` |
 | `structure.heading_level_clamped` | The part has headings deeper than six levels; each has level 6 and its real level in `Attrs["level"]` |
@@ -397,7 +397,7 @@ A library never imports another extractor. A command (`cmd/gofast<lib>`) may, to
 
 Every command offers the same flags for `RenderOptions`, with the same names, values and meaning: `-furniture`, `-stored[=kinds]`, `-part-markers`, `-loc-markers`, `-exclude-display[=reasons]` and `-children` (on by default; `-children=separate` writes each embedded document as a document of its own, `Document.Separate`). A command defines them with `AddRenderFlags` and sets its options with `Apply`, so that the list of kinds and reasons, and the parsing, are core's:
 
-**Places in Markdown and text** (`RenderOptions.LocMarkers`, `-loc-markers`). Pipelines that chunk the rendered text rather than the JSON keep each block's citation: a line before each block that has a place gives its part and its `Loc`'s fields under their JSON names, `<!-- loc page 3 bbox=72,90,540,130 -->` in Markdown (a comment, not shown), `[loc body 1 path=word/document.xml offset=1234 length=310]` in text. `offset` is written whenever `length` is, 0 included. A block run on to the one before it (`Continued`) is in that block's text and gets no line; a footnote written after its paragraph's continuation keeps its own part. In Markdown the line ends a list or quote.
+**Places in Markdown and text** (`RenderOptions.LocMarkers`, `-loc-markers`). Pipelines that chunk the rendered text rather than the JSON keep each block's citation: a line before each block that has a place gives its part and its `Loc`'s fields under their JSON names, `<!-- loc page 3 bbox=72,90,540,130 -->` in Markdown (a comment, not shown), `[loc body 1 path=word/footnotes.xml offset=20 length=8]` in text. `offset` is written whenever `length` is, 0 included. A block run on to the one before it (`Continued`) is in that block's text and gets no line; a footnote written after its paragraph's continuation keeps its own part. In Markdown the line ends a list or quote.
 
 ```go
 render := gofastcore.AddRenderFlags(flags)
@@ -423,7 +423,7 @@ opts.Keys = keys.Keys()
 | names separated by `,` or `+` (`=markup_comment,field_code`, `=hidden`) | those kinds only (`StoredKinds`), in the stored part or in any other | those reasons only |
 | a name that is not a kind or a reason | an error that lists the kinds (`StoredKindNames()`) | an error that lists the reasons (`hidden`, `no_ink`) |
 
-All five flags are in every command, even where the library itself never writes that content: an embedded document read through `ExtractChild` may. A command may add a note of its own to a help text with `flags.Lookup(name).Usage += " (...)"`.
+All six flags are in every command, even where the library itself never writes that content: an embedded document read through `ExtractChild` may. A command may add a note of its own to a help text with `flags.Lookup(name).Usage += " (...)"`.
 
 Two more helpers keep the commands alike:
 
@@ -549,7 +549,7 @@ Attributes are read by namespace number (`Attr`, `AttrAt`) or by URI (`AttrURI`,
 | Format (library) | Part kind | Notes |
 |---|---|---|
 | pdf (go-fast-pdf) | `page` | `BBox` on blocks; structure is `inferred` unless the PDF is tagged or the outline confirms a heading; `Loc.Anchor` from named destinations and the `/ID` of structure elements |
-| docx and wordml (go-fast-ooxml), doc (go-fast-msbin), odt and fodt (go-fast-odf), rtf (go-fast-rtf) | one `body` | Heading styles and outline levels give levels; numbered headings and list items carry `Marker`; comments, tracked deletions and field instructions become `note`, and a drop-down form field or content control gives its values as a `note` of type `choices` after its block, with its name in `field` (go-fast-ooxml does not yet, and is being changed to); `Loc.Anchor` is the paragraph id (docx, odt) or the bookmark that starts the paragraph (rtf, doc) |
+| docx and wordml (go-fast-ooxml), doc (go-fast-msbin), odt and fodt (go-fast-odf), rtf (go-fast-rtf) | one `body` | Heading styles and outline levels give levels; numbered headings and list items carry `Marker`; comments, tracked deletions and field instructions become `note`, and a drop-down form field or content control gives its values as a `note` of type `choices` after its block, with its name in `field`; `Loc.Anchor` is the paragraph id (docx, odt) or the bookmark that starts the paragraph (rtf, doc) |
 | pptx (go-fast-ooxml), ppt (go-fast-msbin), odp and fodp (go-fast-odf) | `slide` | `Name` is the slide title; speaker notes become `note` |
 | vsdx (go-fast-ooxml), odg and fodg (go-fast-odf) | `page` | `Name` is the page name; the shapes' text. vsdx: `Width` and `Height`, shapes in reading order, with `Loc.BBox` where the file gives their position, a used background page as `header`/`footer` blocks on the pages in front of it, shape data as `shape_data` tables after each shape's text, data recordsets as `linked_data` tables in the `stored` part |
 | xlsx and spreadsheetml (go-fast-ooxml), xls (go-fast-msbin), ods and fods (go-fast-odf) | `sheet` | `Name` is the sheet name; each used region is a `table` with `Loc.Range`; drop-down lists become `note` blocks of type `choices`; defined names and macro sheets go to the `stored` part |

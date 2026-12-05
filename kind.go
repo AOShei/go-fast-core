@@ -130,7 +130,8 @@ const (
 	// one, after its other parts and numbered after them. It carries no
 	// part-level Display reason: being stored says where text came from,
 	// not what the file declares about its display. The renderers leave it
-	// out unless RenderOptions.Stored is set. Options.Parts
+	// out unless RenderOptions.Stored is set, or RenderOptions.StoredKinds
+	// names the kind of one of its blocks. Options.Parts
 	// selects it only with the whole document (the zero range); a reader
 	// that gives parts one at a time gives it last, after the others.
 	PartStored
