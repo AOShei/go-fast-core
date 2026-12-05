@@ -111,6 +111,34 @@ func TestParamsPastBound(t *testing.T) {
 	}
 }
 
+// TestDecodeTextUnendedWords: words that never end, with a space or tab
+// before any "?=", are text as written, and a word after them is decoded;
+// a line break before the "?=" is no space or tab, and the word after it
+// is decoded as before.
+func TestDecodeTextUnendedWords(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{strings.Repeat("=?a?q?b ", 1000), strings.Repeat("=?a?q?b ", 1000)},
+		{strings.Repeat("=?a?q?b\t", 3) + "=?utf-8?q?=C3=A9?=", strings.Repeat("=?a?q?b\t", 3) + "\u00e9"},
+		{"=?a?q?b =?utf-8?q?ok?=", "=?a?q?b ok"},
+		{"=?utf-8?q?x\r\ny?= =?utf-8?q?ok?=", "=?utf-8?q?x\r\ny?= ok"},
+		{"=?a?q?b ?= c", "=?a?q?b ?= c"},
+	} {
+		if got, _ := DecodeText([]byte(c.in), nil); got != c.want {
+			t.Errorf("%.40q: %.40q, want %.40q", c.in, got, c.want)
+		}
+	}
+}
+
+// BenchmarkDecodeTextUnended: 120,000 words that never end, a space
+// after each. The search for each one's end stops at its space.
+func BenchmarkDecodeTextUnended(b *testing.B) {
+	raw := []byte(strings.Repeat("=?a?q?b ", 120_000))
+	b.SetBytes(int64(len(raw)))
+	for b.Loop() {
+		DecodeText(raw, nil)
+	}
+}
+
 // TestDecodeTextBounds: encoded words kept from being decoded by MaxWord
 // or MaxLabel are counted, others that are not words are not.
 func TestDecodeTextBounds(t *testing.T) {

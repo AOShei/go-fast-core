@@ -186,23 +186,26 @@ func encodedWord(s string, d *Decoding, from, to int) word {
 	if from <= textAt && to-1 > textAt {
 		k = min(to-1-textAt, len(window))
 	}
-	end := strings.Index(window[k:], "?=")
+	// The first space or tab decides as much as any "?=" after it: the
+	// search for the end stops there, so that a word that never ends
+	// costs the way to the next space, not the whole bound.
+	sp := spaceOrTab(window[k:])
+	limit := len(window)
+	if sp >= 0 {
+		limit = k + sp
+	}
+	end := strings.Index(window[k:limit], "?=")
 	if end < 0 {
+		if sp >= 0 {
+			return notWord(s, text, textAt, k+sp)
+		}
 		end = len(window)
 	} else {
 		end += k
 	}
 	if strings.ContainsAny(text[k:end], " \t\r\n") {
-		// Whitespace before any "?=": not a word. Nor does a word begin
-		// before a space or tab there, since no part of a word holds one
-		// (a line break may be in a label) and no word could end before
-		// it. Unless one begins within "=?label?E?", the caller goes on
-		// from the space or tab, not from 2 bytes on.
-		w := strings.IndexAny(text[k:end], " \t")
-		if w < 0 || strings.Contains(s[2:textAt], "=?") {
-			return word{}
-		}
-		return word{rest: text[k+w:]}
+		// A line break before the "?=" and no space or tab: not a word.
+		return word{}
 	}
 	if end == len(window) {
 		// No end within the bound, and nothing a word may not hold.
@@ -226,6 +229,33 @@ func encodedWord(s string, d *Decoding, from, to int) word {
 		d.report(NormalizeCharset(label), res)
 	}
 	return word{text: out, rest: text[end+2:], ok: true}
+}
+
+// spaceOrTab is the index of the first space or tab in s, or -1. Two
+// searches for one byte each are quicker than one for either.
+func spaceOrTab(s string) int {
+	i := strings.IndexByte(s, ' ')
+	before := s
+	if i >= 0 {
+		before = s[:i]
+	}
+	if j := strings.IndexByte(before, '\t'); j >= 0 {
+		return j
+	}
+	return i
+}
+
+// notWord is what encodedWord gives when a space or tab, at text[w:],
+// comes before any "?=": not a word. Nor does a word begin before the
+// space or tab, since no part of a word holds one (a line break may be
+// in a label) and no word could end before it. Unless one begins within
+// "=?label?E?", the caller goes on from the space or tab, not from 2
+// bytes on.
+func notWord(s, text string, textAt, w int) word {
+	if strings.Contains(s[2:textAt], "=?") {
+		return word{}
+	}
+	return word{rest: text[w:]}
 }
 
 // qword decodes the Q encoding of an encoded word: "_" is a space and
