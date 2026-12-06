@@ -241,7 +241,7 @@ func TestAgainstEncodingXML(t *testing.T) {
 		t.Skipf("no corpus at %s", root)
 	}
 
-	type result struct{ parts, compared int }
+	type result struct{ parts int }
 	var (
 		mu       sync.Mutex
 		total    result

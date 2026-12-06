@@ -42,9 +42,7 @@ func tableFormats(t testing.TB) ([]*Format, []float64) {
 func TestCacheIsNumber(t *testing.T) {
 	formats, values := tableFormats(t)
 	formats = append(formats, General())
-	for _, n := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), math.Copysign(0, -1), 5e-324, math.MaxFloat64} {
-		values = append(values, n)
-	}
+	values = append(values, math.NaN(), math.Inf(1), math.Inf(-1), math.Copysign(0, -1), 5e-324, math.MaxFloat64)
 	r := rand.New(rand.NewPCG(1, 2))
 	for _, size := range []int{1, 2, 3, 64, 100, 4096, 1 << 16} {
 		c := NewCache(size)
