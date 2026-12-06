@@ -46,7 +46,7 @@ func (s *Scanner) sniff() {
 	if b = s.buf[s.pos:s.end]; len(b) < 6 || !bytes.HasPrefix(b, []byte("<?xml")) || !isSpace(b[5]) {
 		return
 	}
-	for bytes.Index(s.buf[s.pos:s.end], []byte("?>")) < 0 && s.end-s.pos < 1024 && s.more() {
+	for !bytes.Contains(s.buf[s.pos:s.end], []byte("?>")) && s.end-s.pos < 1024 && s.more() {
 	}
 	if s.err != nil {
 		return

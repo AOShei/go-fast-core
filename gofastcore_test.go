@@ -574,8 +574,7 @@ func TestExtractChild(t *testing.T) {
 
 	// A child extractor that recurses: depth is tracked and limited.
 	var depths []int
-	var opts *Options
-	opts = &Options{
+	opts := &Options{
 		Password: "pw",
 		Parts:    PartRange{First: 3, Last: 4},
 		Limits:   Limits{MaxDepth: 2},
@@ -847,8 +846,10 @@ func TestTextBudget(t *testing.T) {
 	if _, b := WithTextBudget(ctx, Limits{}); b.Left() != DefaultMaxTextBytes {
 		t.Errorf("default budget %d", b.Left())
 	}
-	if _, b := WithTextBudget(ctx, Limits{MaxTextBytes: -1}); !b.Take(1<<30) || !b.Take(1<<30) || b.Spent() {
+	if _, b := WithTextBudget(ctx, Limits{MaxTextBytes: -1}); !b.Take(1 << 30) {
 		t.Error("a negative limit is no limit")
+	} else if !b.Take(1<<30) || b.Spent() {
+		t.Error("a negative limit is no limit, the second time")
 	}
 	var none *TextBudget
 	if !none.Take(1<<30) || none.Spent() {

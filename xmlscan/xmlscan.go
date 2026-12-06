@@ -375,7 +375,8 @@ type Scanner struct {
 	converted  bool // the input is converted to UTF-8 on the way in
 	started    bool // the root element has begun
 	doctyped   bool // a document type declaration has been passed over
-	poisoned   int  // with the xmlscanpoison tag: the window is overwritten up to here
+	//lint:ignore U1000 read and written with the xmlscanpoison tag (poison.go)
+	poisoned int // with the xmlscanpoison tag: the window is overwritten up to here
 
 	spaces    map[string]Space
 	maxDepth  int
