@@ -1,0 +1,41 @@
+# Fuzz targets the nightly workflow runs, one per line:
+#   <package> <target> [build tags]
+# Each runs for 20 minutes a night, going on from what earlier nights
+# found (.github/workflows/nightly.yml). A fuzz target in the code that
+# is not listed here is warned of there.
+. FuzzDocumentJSON
+. FuzzJSONMatchesEncodingJSON
+. FuzzPathOK
+./clean FuzzAppendAsByRunes
+./numfmt FuzzNumFmt
+./numfmt FuzzWhole
+./numfmt FuzzCache
+./ziprecover FuzzRecover
+./inflate FuzzZlib
+./inflate FuzzRaw
+./inflate FuzzGzip
+./inflate FuzzAdler32
+./inflate FuzzRawReader
+./inflate FuzzReaderInputOffset
+./inflate FuzzGzipReader
+./inflate FuzzBuild
+./inflate FuzzCompressed
+./charset FuzzCharset
+./charset FuzzDoubleByte
+./charset FuzzPiecesAgree
+./charset FuzzPageDecoderASCII
+./xmlscan FuzzXML
+./xmlscan FuzzXMLScanner
+./xmlscan FuzzSkip
+./cfb FuzzCFB
+./cfb FuzzAppendLower
+./vba FuzzProject
+./rfc822 FuzzHeader
+./rfc822 FuzzBody
+./rfc822 FuzzMIME
+./blocktext FuzzBuilder
+./blocktext FuzzPairs
+./blocktext FuzzShown
+./fieldcode FuzzType
+./oleobject FuzzObject
+./numbering FuzzNumbering
