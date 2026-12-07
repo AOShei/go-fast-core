@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/cfb"
 )
 
 // An empty stream beside a document is not the object: Excel writes an

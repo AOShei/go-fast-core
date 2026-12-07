@@ -34,9 +34,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/AOShei/go-fast-core/cfb"
-	"github.com/AOShei/go-fast-core/charset"
-	"github.com/AOShei/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/clean"
 )
 
 // Kind is what an object's storage holds.

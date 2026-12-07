@@ -12,7 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 //go:generate go run gen.go entities.json entities.txt

@@ -7,7 +7,7 @@ package vbatest
 import (
 	"encoding/binary"
 
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 	"math/bits"
 	"unicode/utf16"
 )

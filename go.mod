@@ -1,3 +1,3 @@
-module github.com/AOShei/go-fast-core
+module github.com/go-fast-docs/go-fast-core
 
 go 1.26.0

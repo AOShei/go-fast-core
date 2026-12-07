@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/clean"
 )
 
 // Label cuts a name put in the output to its bound and counts it, once

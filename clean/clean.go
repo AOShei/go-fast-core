@@ -19,7 +19,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // Flags select the conventions to apply beyond validity and control

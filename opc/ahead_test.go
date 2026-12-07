@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
 
 // bigPart is XML of more than AheadAt bytes: a part ScanPart and

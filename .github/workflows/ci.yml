@@ -151,5 +151,5 @@ jobs:
         run: |
           extra=$(go list -m all | awk 'NR>1 {print $1}' || true)
           if [ -n "$extra" ]; then echo "unexpected modules:"; echo "$extra"; exit 1; fi
-          extra=$(go list -deps -test -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... | grep -v '^github.com/AOShei/go-fast-core' || true)
+          extra=$(go list -deps -test -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... | grep -v '^github.com/go-fast-docs/go-fast-core' || true)
           if [ -n "$extra" ]; then echo "unexpected packages:"; echo "$extra"; exit 1; fi

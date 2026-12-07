@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // sniff looks at the first bytes of the input, skips a byte order mark and

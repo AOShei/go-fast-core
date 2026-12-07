@@ -5,7 +5,7 @@ package blocktext
 import (
 	"testing"
 
-	"github.com/AOShei/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/clean"
 )
 
 // Under blocktextcheck, AppendClean refuses text that is not clean.

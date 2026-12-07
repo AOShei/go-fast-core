@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 )
 
 // appendLower lowers as strings.ToLower does, capitals beyond ASCII and

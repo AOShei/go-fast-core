@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // Map takes offsets in a string that String made back to offsets in the

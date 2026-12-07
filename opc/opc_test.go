@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
 
 var noLimits = Limits{MaxDecodedBytes: math.MaxInt64}

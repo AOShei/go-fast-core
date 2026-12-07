@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
-	"github.com/AOShei/go-fast-core/vba"
-	"github.com/AOShei/go-fast-core/vba/vbatest"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-core/vba"
+	"github.com/go-fast-docs/go-fast-core/vba/vbatest"
 )
 
 // The example of [MS-OVBA] 3.2.1: a chunk with nothing to compress.
