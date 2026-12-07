@@ -437,6 +437,7 @@ func (v *validator) location(lp string, l *Location) {
 	v.text(lp+".range", l.Range)
 	v.text(lp+".path", l.Path)
 	v.text(lp+".anchor", l.Anchor)
+	v.text(lp+".element", l.Element)
 	if l.Offset < 0 || l.Length < 0 {
 		v.bad("%s: negative source offset or length", lp)
 	}

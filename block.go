@@ -387,6 +387,13 @@ type Location struct {
 	// attribute, the fragment of an e-book link. It is what a citation
 	// points at in a format that has no pages and no byte offsets.
 	Anchor string `json:"anchor,omitempty"`
+	// Element is the path of element names from the root of a markup
+	// source to the element the block was made from, as the file writes
+	// the names (prefixes included), joined with "/": "Publication/Texte/
+	// Paragraphe". It is not an identifier: the blocks of every element
+	// at that path share it. With Offset and Length, it says what the
+	// bytes are. A library bounds its length and cuts it at a "/".
+	Element string `json:"element,omitempty"`
 }
 
 // Rect is an axis-aligned rectangle with (X0,Y0) top-left and (X1,Y1)

@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.10 (schema 0.4)
+
+- **`Location.Element`**: the path of element names from the root of a markup source to the element a block was made from, as the file writes them, joined with `/` (`Publication/Texte/Paragraphe`). JSON `element`, after `anchor`; in the place lines of `-loc-markers` too. A citation of a block of XML read without a profile is its bytes (`Offset`/`Length`) and this path. go-fast-xml kept it in `Attrs["element"]`, a map for each block that cost more than the block: a 16 MiB file of 33-byte paragraphs (419,431 blocks) peaked at 356 MiB under go-fast-xml v0.14.1, and peaks at 232 MiB with the field. The field adds 16 bytes to every `Location`, in every library. Added, nothing changes meaning: the schema stays 0.4. Validation checks it as text.
+
 ## v0.4.9 (schema 0.4)
 
 - **`limittest`, new: one rule for testing that limits hold memory**, for every library's tests (README, "Testing that limits hold memory"). `Check` reads an input that stands for at least 1,600 MiB (decompressed, repeated, expanded, declared) under a byte limit of 4 MiB and of 16 MiB, and fails if a run holds more heap than 16 times the limit and 32 MiB, returns an error or takes longer than its time; `Measure` reports a function's peak heap, allocations and time, and stops the test process past 4 GiB of heap; `Repeat` builds deflate, zlib and zip inputs of gigabytes without holding them. Each library's `TestAmplification` uses it, so that the rule is written once. `TestDeflate`, `TestZlib`, `TestZip` (the inputs decompress to what they stand for, checksums right), `TestMeasure`, `TestCheck`.

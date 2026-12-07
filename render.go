@@ -932,5 +932,8 @@ func locLabel(p *Part, l *Location) string {
 	if l.Anchor != "" {
 		str("anchor", l.Anchor)
 	}
+	if l.Element != "" {
+		str("element", l.Element)
+	}
 	return b.String()
 }

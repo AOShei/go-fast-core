@@ -24,6 +24,7 @@ func TestLocMarkers(t *testing.T) {
 		{Kind: KindParagraph, Text: "No place."},
 		{Kind: KindParagraph, Text: "Anchored", Loc: Location{Path: "word/footnotes.xml", Offset: 20, Length: 8, Anchor: "a b--c"}},
 		{Kind: KindParagraph, Text: "Chars", Loc: Location{Chars: 0, CharsLength: 5, Page: 2}},
+		{Kind: KindParagraph, Text: "Element", Loc: Location{Offset: 30, Length: 7, Element: "doc/body/x:p"}},
 	}
 	q.Finish()
 	d.Parts = append(d.Parts, p, q)
@@ -44,7 +45,8 @@ func TestLocMarkers(t *testing.T) {
 		"[loc page 3 offset=0 length=5]\n\nFirst half\n\n" +
 		"No place.\n\n" +
 		`[loc page 4 path=word/footnotes.xml offset=20 length=8 anchor="a b--c"]` + "\n\nAnchored\n\n" +
-		"[loc page 4 page=2 chars=0 chars_length=5]\n\nChars\n"
+		"[loc page 4 page=2 chars=0 chars_length=5]\n\nChars\n\n" +
+		"[loc page 4 offset=30 length=7 element=doc/body/x:p]\n\nElement\n"
 	if got := render(false); got != wantText {
 		t.Errorf("text:\n got %q\nwant %q", got, wantText)
 	}
