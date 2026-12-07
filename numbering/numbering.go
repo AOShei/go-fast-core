@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AOShei/go-fast-core/label"
+	"github.com/go-fast-docs/go-fast-core/label"
 )
 
 // MaxLevels is the number of levels a list has.

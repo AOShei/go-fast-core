@@ -2,6 +2,12 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.5.0 (schema 0.4)
+
+- **The module moved to `github.com/go-fast-docs/go-fast-core`**, with the repository, which is now in the go-fast-docs organisation. Import it by its new path; nothing else changed in the code. Versions up to v0.4.10 stay available under the old path, `github.com/AOShei/go-fast-core`, from the Go module proxy.
+- `ReadByGofast`, the message for an embedded file the command reads, now names `github.com/go-fast-docs/go-fast`. It appears in documents' warnings, so their text changes by that path.
+- The documents' JSON and schema (0.4) are unchanged.
+
 ## v0.4.10 (schema 0.4)
 
 - **`Location.Element`**: the path of element names from the root of a markup source to the element a block was made from, as the file writes them, joined with `/` (`Publication/Texte/Paragraphe`). JSON `element`, after `anchor`; in the place lines of `-loc-markers` too. A citation of a block of XML read without a profile is its bytes (`Offset`/`Length`) and this path. go-fast-xml kept it in `Attrs["element"]`, a map for each block that cost more than the block: a 16 MiB file of 33-byte paragraphs (419,431 blocks) peaked at 356 MiB under go-fast-xml v0.14.1, and peaks at 232 MiB with the field. The field adds 16 bytes to every `Location`, in every library. Added, nothing changes meaning: the schema stays 0.4. Validation checks it as text.

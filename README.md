@@ -5,7 +5,7 @@ The shared document model and extractor interface for the go-fast-* extraction l
 Every extractor (`go-fast-pdf`, `go-fast-ooxml`, `go-fast-odf`, `go-fast-html`, `go-fast-rtf`, `go-fast-email`, `go-fast-msbin`, `go-fast-xml`) returns the same `*gofastcore.Document`, so chunkers, indexers and knowledge-graph builders are written once and work for every format.
 
 ```go
-import "github.com/AOShei/go-fast-core" // package gofastcore
+import "github.com/go-fast-docs/go-fast-core" // package gofastcore
 ```
 
 **Status: schema version 0.4.** The module's version is its latest tag, listed in [CHANGELOG.md](CHANGELOG.md); the schema version is the `schema_version` in every document and changes only as [Schema evolution](#schema-evolution) says. Schema 0.1 was agreed with the PDF extractor over two review rounds on 2026-11-18. Schema 0.2 (2026-11-20) replaced the hidden-text verdicts with what a file declares about display; see [What the file declares](#what-the-file-declares). Schema 0.3 (2026-12-01, module v0.2.0) removed the stored kind `generator`, narrowed `Continued` (go-fast is not a chunker) and fixed `part.no_text` at info. Schema 0.4 (module v0.3.0) moved a code block's language from `Attrs["language"]` to `Block.Language`. Changes are in [CHANGELOG.md](CHANGELOG.md).
@@ -428,7 +428,7 @@ All six flags are in every command, even where the library itself never writes t
 Two more helpers keep the commands alike:
 
 - **`Document.Remarks()`** (or `Remarks(warnings)`, for the warnings a command that writes a document a part at a time gathered) sums up, for standard error, what a document's warnings say that a person running the command would want to know without reading the JSON: the codes of the warnings of severity error, sorted, each with its count when it occurs more than once (`warnings: child.failed, limit.exceeded (3)`), or nothing. A command writes it after the file's name, unless `-quiet`.
-- **`PointToGofast(child)`** wraps a command's `Options.Child`: an embedded file it refuses with `ErrUnsupported` (listed with `child.unsupported`) gets a message that ends with `ReadByGofast`, "the command gofast of github.com/AOShei/go-fast reads embedded files of every go-fast format". A library's command reads its own formats and those of the extractors it imports one way (Dependencies, above); the umbrella command `gofast` reads the rest.
+- **`PointToGofast(child)`** wraps a command's `Options.Child`: an embedded file it refuses with `ErrUnsupported` (listed with `child.unsupported`) gets a message that ends with `ReadByGofast`, "the command gofast of github.com/go-fast-docs/go-fast reads embedded files of every go-fast format". A library's command reads its own formats and those of the extractors it imports one way (Dependencies, above); the umbrella command `gofast` reads the rest.
 
 ```go
 opts.Child = gofastcore.PointToGofast(dispatcher)
@@ -440,7 +440,7 @@ if note := doc.Remarks(); note != "" && !quiet {
 
 ### Decompression
 
-Package `inflate` (`github.com/AOShei/go-fast-core/inflate`) decompresses deflate streams held in memory, about twice as fast as the standard library: on the deflated members of 3,783 ODT, ODS and ODP files, 3,770 MB/s against `compress/flate`'s 1,740. It came from go-fast-pdf, where it was written and measured. It uses the standard library only.
+Package `inflate` (`github.com/go-fast-docs/go-fast-core/inflate`) decompresses deflate streams held in memory, about twice as fast as the standard library: on the deflated members of 3,783 ODT, ODS and ODP files, 3,770 MB/s against `compress/flate`'s 1,740. It came from go-fast-pdf, where it was written and measured. It uses the standard library only.
 
 | | For | Output |
 |---|---|---|
@@ -454,7 +454,7 @@ Each gives the bytes the standard library gives, also for a damaged stream: what
 
 ### Zip archives cut short
 
-Package `ziprecover` (`github.com/AOShei/go-fast-core/ziprecover`) opens a zip archive the same way for every library, including one cut short in transit (a stopped download, a crawl's size cap), which has lost the directory at its end. `Open(r, size, limits)` returns a `*zip.Reader` with `inflate.Decompressor` registered, or for a file that is not a zip, archive/zip's error (matching `ErrNotZip`). For a cut file it also returns a `*Recovery` saying what was found, and `Recovery.Message` gives the text of the `input.repaired` warning, worded the same in every library.
+Package `ziprecover` (`github.com/go-fast-docs/go-fast-core/ziprecover`) opens a zip archive the same way for every library, including one cut short in transit (a stopped download, a crawl's size cap), which has lost the directory at its end. `Open(r, size, limits)` returns a `*zip.Reader` with `inflate.Decompressor` registered, or for a file that is not a zip, archive/zip's error (matching `ErrNotZip`). For a cut file it also returns a `*Recovery` saying what was found, and `Recovery.Message` gives the text of the `input.repaired` warning, worded the same in every library.
 
 - **How members are found.** Recovery runs only when the directory cannot be read and the file begins with a member's header. It reads the headers in order from the first byte and stops at the first offset that holds none. It never searches for things that look like headers, so a header inside a member's data (a zip stored in the archive) is never taken for a member.
 - **A member whose sizes follow its data** is decompressed to find where it ends, which also gives its size and CRC-32. Its directory entry is then written, and archive/zip checks every whole member's CRC-32 as usual.
@@ -474,7 +474,7 @@ It was go-fast-ooxml's recovery, which go-fast-odf had copied.
 
 ### Number formats
 
-Package `numfmt` (`github.com/AOShei/go-fast-core/numfmt`) shows a spreadsheet cell's value the way the cell shows it: through its number format (`"#,##0.00"` writes 1234.5 as `1,234.50`, `"0.0%"` writes 0.125 as `12.5%`), with up to four sections for positive numbers, negative numbers, zero and text. go-fast-ooxml (xlsx, xlsb, SpreadsheetML 2003, chart data) and go-fast-msbin (xls, chart data) use it, so that the same cell shows the same text from every format. OpenDocument files store what a cell shows, so go-fast-odf needs none. It uses the standard library only.
+Package `numfmt` (`github.com/go-fast-docs/go-fast-core/numfmt`) shows a spreadsheet cell's value the way the cell shows it: through its number format (`"#,##0.00"` writes 1234.5 as `1,234.50`, `"0.0%"` writes 0.125 as `12.5%`), with up to four sections for positive numbers, negative numbers, zero and text. go-fast-ooxml (xlsx, xlsb, SpreadsheetML 2003, chart data) and go-fast-msbin (xls, chart data) use it, so that the same cell shows the same text from every format. OpenDocument files store what a cell shows, so go-fast-odf needs none. It uses the standard library only.
 
 | | |
 |---|---|
@@ -542,7 +542,7 @@ Attributes are read by namespace number (`Attr`, `AttrAt`) or by URI (`AttrURI`,
 
 ### Testing that limits hold memory
 
-Package `limittest` (`github.com/AOShei/go-fast-core/limittest`) tests that a library's limits hold its memory, by one rule in every library. A small file can stand for far more than it is: a compressed member of gigabytes, one string a million cells refer to, entities that expand each other, a size that is only declared. The limits (`MaxDecodedBytes`, `MaxTextBytes`) must make such a file cost memory in proportion to the limit it is read under, not to what it stands for. Each library's `TestAmplification` holds its cases. It is for tests only.
+Package `limittest` (`github.com/go-fast-docs/go-fast-core/limittest`) tests that a library's limits hold its memory, by one rule in every library. A small file can stand for far more than it is: a compressed member of gigabytes, one string a million cells refer to, entities that expand each other, a size that is only declared. The limits (`MaxDecodedBytes`, `MaxTextBytes`) must make such a file cost memory in proportion to the limit it is read under, not to what it stands for. Each library's `TestAmplification` holds its cases. It is for tests only.
 
 - **The rule.** `Check(t, Case)` reads the case's input twice, under a byte limit of `Low` (4 MiB) and `High` (16 MiB), and fails the test if a run returns an error, holds more heap than `Ceiling(limit)` (`Factor` times the limit and `Base`: 16 times and 32 MiB), or takes longer than the case's `Time` (10 seconds by default, ten times that under the race detector). The input must stand for at least `Ratio` (100) times `High`, so that a reader that keeps what it stands for, or a share of it, fails by far at either limit.
 - **Why 16 times.** What a limit lets a document keep costs more memory than the bytes the limit counts: a block is 232 bytes besides its text, and the collector takes back garbage late. A compressed document of 70-byte paragraphs held 228 MiB in go-fast-odf and 155 MiB in go-fast-ooxml under a `MaxDecodedBytes` of 16 MiB.

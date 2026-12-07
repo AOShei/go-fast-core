@@ -6,7 +6,7 @@ import (
 	"io"
 	"runtime"
 
-	"github.com/AOShei/go-fast-core/xmlscan"
+	"github.com/go-fast-docs/go-fast-core/xmlscan"
 )
 
 // Sizes for reading a part in chunks: the chunk, and how many chunks a

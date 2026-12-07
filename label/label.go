@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core/symbol"
+	"github.com/go-fast-docs/go-fast-core/symbol"
 )
 
 // Bullet returns the character a reader sees for a bullet definition.

@@ -21,8 +21,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/AOShei/go-fast-core/cfb"
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // ErrNotProject says the compound file holds no VBA project.

@@ -22,7 +22,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	core "github.com/AOShei/go-fast-core/charset"
+	core "github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // CharsetResult says how a decoding went.

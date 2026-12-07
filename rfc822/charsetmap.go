@@ -3,7 +3,7 @@ package rfc822
 import (
 	"unicode/utf8"
 
-	core "github.com/AOShei/go-fast-core/charset"
+	core "github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // CharsetMap takes offsets in text that DecodeCharsetMap returned back to

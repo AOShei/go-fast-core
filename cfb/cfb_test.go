@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AOShei/go-fast-core/cfb"
-	"github.com/AOShei/go-fast-core/cfb/cfbtest"
+	"github.com/go-fast-docs/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/cfb/cfbtest"
 )
 
 func content(n int, seed int64) []byte {

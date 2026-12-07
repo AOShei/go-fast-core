@@ -53,7 +53,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/AOShei/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/charset"
 )
 
 // Kind is the type of a token.

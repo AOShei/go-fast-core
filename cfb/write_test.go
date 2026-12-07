@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AOShei/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/cfb"
 )
 
 // tree builds the nodes of a file from paths with slashes, as sample has

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/AOShei/go-fast-core"
-	"github.com/AOShei/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/clean"
 )
 
 var bold = gofastcore.Span{Style: gofastcore.StyleBold}

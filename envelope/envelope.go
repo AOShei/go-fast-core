@@ -11,7 +11,7 @@ package envelope
 import (
 	"strings"
 
-	"github.com/AOShei/go-fast-core/cfb"
+	"github.com/go-fast-docs/go-fast-core/cfb"
 )
 
 // Protection is what an envelope says protects the package in it.
