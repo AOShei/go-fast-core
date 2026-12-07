@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## v0.4.9 (schema 0.4)
+
+- **`limittest`, new: one rule for testing that limits hold memory**, for every library's tests (README, "Testing that limits hold memory"). `Check` reads an input that stands for at least 1,600 MiB (decompressed, repeated, expanded, declared) under a byte limit of 4 MiB and of 16 MiB, and fails if a run holds more heap than 16 times the limit and 32 MiB, returns an error or takes longer than its time; `Measure` reports a function's peak heap, allocations and time, and stops the test process past 4 GiB of heap; `Repeat` builds deflate, zlib and zip inputs of gigabytes without holding them. Each library's `TestAmplification` uses it, so that the rule is written once. `TestDeflate`, `TestZlib`, `TestZip` (the inputs decompress to what they stand for, checksums right), `TestMeasure`, `TestCheck`.
+
 ## v0.4.8 (schema 0.4)
 
 - **An encoded word that never ends costs the way to the next space or tab, not the whole bound**: `rfc822.DecodeText` (and `Params`, through it) looked for each word's `?=` across up to `MaxWord` bytes before seeing the space or tab that already makes it no word. The search now stops at the first space or tab. The result is the same for every input (old and new compared on 2,000,000 random words, and `TestDecodeTextUnendedWords`). A header of 120,000 such words (`BenchmarkDecodeTextUnended`): 32 ms to 4.3 ms on amd64, 467 ms to 12.3 ms on 386, where `strings.Index` has no vector search; go-fast-email's `TestUnendedEncodedWords` went past its 1 s bound (1.05 s) on a slow 32-bit CI runner. Ordinary headers cost 2 to 3% more on amd64 and 4% on 386 (about 8 ns a header, the search for the space), about 0.1% of reading a message.
