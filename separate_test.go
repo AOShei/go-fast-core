@@ -87,7 +87,7 @@ func TestChildrenFlag(t *testing.T) {
 
 // The new places are checked as the others: not negative, text clean.
 func TestValidateNewPlaces(t *testing.T) {
-	for _, l := range []Location{{Page: -1}, {Chars: -1}, {CharsLength: -2}, {Path: "a\x00b"}} {
+	for _, l := range []Location{{Page: -1}, {Chars: -1}, {CharsLength: -2}, {Path: "a\x00b"}, {Element: "a\x00b"}} {
 		d := New("docx")
 		d.Parts = []Part{{Kind: PartBody, Number: 1, Blocks: []Block{{Kind: KindParagraph, Text: "x", Loc: l}}}}
 		if d.Validate() == nil {

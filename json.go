@@ -1034,5 +1034,10 @@ func (w *jsonWriter) location(l *Location) {
 		w.str(l.Anchor)
 		n++
 	}
+	if l.Element != "" {
+		w.key(`"element":`, n == 0)
+		w.str(l.Element)
+		n++
+	}
 	w.close('}', n > 0)
 }
