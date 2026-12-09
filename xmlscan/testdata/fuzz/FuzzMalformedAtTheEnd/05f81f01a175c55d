@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<r>&e;&longxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\xeb\xeb\xeb\xeb\xeb\xeb\xeb;</r>")

@@ -70,11 +70,13 @@ const (
 	RuleLessThanInValue Rule = iota
 	// RuleAmpersand: a "&" that starts no reference, kept as written, in
 	// text or in an attribute value that is read. Counted in Stats.Repairs
-	// too.
+	// too. One the end of the input cuts short ("&amp" at the end) is not
+	// counted here (Malformed).
 	RuleAmpersand
 	// RuleCharRef: a character reference without its digits or its
 	// ";", kept as written, in text or in an attribute value that is
-	// read. Counted in Stats.Repairs too.
+	// read. Counted in Stats.Repairs too. One the end of the input cuts
+	// short ("&#23" at the end) is not counted here (Malformed).
 	RuleCharRef
 	// RuleEntity: a reference to an entity that is not declared
 	// (well-formedness constraint "Entity Declared"), kept as written:
@@ -132,7 +134,9 @@ const (
 	// taken to be one). Counted once for each.
 	RuleNamespace
 	// RuleComment: a comment that holds "--", or whose text ends with
-	// "-". Counted once for each comment.
+	// "-". Counted once for each comment. Of a comment the end of the
+	// input cuts short, the one or two "-" it ends with are not looked at:
+	// they may start its "-->".
 	RuleComment
 	// RuleCDATAEnd: "]]>" in text, which XML does not allow outside a
 	// CDATA section ("CharData"), read as text. Counted once for each,
@@ -145,12 +149,14 @@ const (
 	// RuleTextOutside: text other than white space (its references
 	// read), a CDATA section or a reference before or after the root
 	// element. Text is counted once for each run of it between two
-	// pieces of markup, a CDATA section once for each section.
+	// pieces of markup, a CDATA section once for each section. Markup
+	// the end of the input cuts short, kept as text, is not counted.
 	RuleTextOutside
 	// RuleSecondRoot: an element after the root element has ended,
 	// counted for each.
 	RuleSecondRoot
-	// RuleNoRoot: an input read to its end without any element.
+	// RuleNoRoot: an input read to its end without any element: to a
+	// clean end, not where a reader's error ended it (Err says so).
 	RuleNoRoot
 	// RuleDeclaration: a processing instruction whose target is "xml"
 	// in any case (an XML declaration, a name XML reserves) anywhere but
@@ -198,7 +204,10 @@ const (
 // an element that Scanner.Skip passes over without reading it is counted,
 // nor an attribute value that is not read, nor the name of an attribute
 // past MaxAttrs. Some rules are not counted: README.md, XML scanner,
-// lists them.
+// lists them. A place is counted only where the bytes read show the rule
+// broken, whatever bytes would follow them: what the end of the input
+// cuts short is not counted (README.md, "At the end of the input"), so
+// XML that breaks no rule, cut anywhere by a limit, counts none.
 type Malformed [NumRules]int
 
 // Total returns the places counted, of every rule.

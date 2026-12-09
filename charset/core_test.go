@@ -282,3 +282,49 @@ func TestCP1252TableIsWin1252(t *testing.T) {
 		}
 	}
 }
+
+// errAfter gives src, then err: the error of a stream a limit stopped.
+type errAfter struct {
+	src []byte
+	err error
+}
+
+func (r *errAfter) Read(p []byte) (int, error) {
+	if len(r.src) == 0 {
+		return 0, r.err
+	}
+	n := copy(p, r.src)
+	r.src = r.src[n:]
+	return n, nil
+}
+
+// TestReaderCutByError: a character the end of the stream cuts short is
+// U+FFFD, and one a stream's error cuts short is left out, with the
+// error after what comes before it.
+func TestReaderCutByError(t *testing.T) {
+	stop := io.ErrClosedPipe // any error but io.EOF
+	for _, c := range []struct {
+		enc  Encoding
+		src  string
+		want string
+	}{
+		{UTF16LE, "a\x00\xe9\x00b", "aé"},
+		{UTF16BE, "\x00a\xd8\x3d\xde", "a"},
+		{UTF8, "a\xc3", "a"},
+		{ShiftJIS, "a\x82", "a"},
+		{GB18030, "a\x81\x30\x81", "a"},
+		{ISO2022JP, "a\x1b$", "a"},
+	} {
+		r := NewReader(&errAfter{src: []byte(c.src), err: stop}, c.enc)
+		got, err := io.ReadAll(r)
+		if string(got) != c.want || err != stop || r.Invalid() != 0 {
+			t.Errorf("%v %q, cut by an error: %q %v (%d invalid), want %q", c.enc, c.src, got, err, r.Invalid(), c.want)
+		}
+		want, invalid := decodeAll(t, []byte(c.src), c.enc)
+		r = NewReader(&errAfter{src: []byte(c.src), err: io.EOF}, c.enc)
+		got, err = io.ReadAll(r)
+		if string(got) != want || !strings.Contains(want, ffd) || err != nil || r.Invalid() != invalid {
+			t.Errorf("%v %q, at the end: %q %v (%d invalid), want %q", c.enc, c.src, got, err, r.Invalid(), want)
+		}
+	}
+}

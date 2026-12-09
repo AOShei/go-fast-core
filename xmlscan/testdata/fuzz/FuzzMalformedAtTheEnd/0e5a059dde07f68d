@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<!DOCTYPE r [\n<!ELE\x02\x02\x02\x02\x02\x80\x00\x00\x00Y>\n<!ENTITY e \"x&#65;]]>\"> <!-- c - d>\n]>\n<?p x?> <!ATTLIST r a CDATA '>' --> <r>&#65;</r>")

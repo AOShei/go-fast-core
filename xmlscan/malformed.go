@@ -111,6 +111,7 @@ type tagCounts struct {
 	qnames int  // names counted in RuleQName
 	nameAt int  // where in the tag the last attribute name counted in RuleName starts
 	qAt    int  // where in the tag the last attribute name counted in RuleQName starts
+	cut    int  // attributes past MaxAttrs, counted in Stats.AttrsCut
 }
 
 // tagNote returns the counts of the start tag being read.
@@ -123,12 +124,14 @@ func (s *Scanner) tagNote() *tagCounts {
 }
 
 // untag takes back what the start tag being read counted: it is read again
-// from its start. (Where the scan fails in it, what it counted stays.)
+// from its start, or, cut short by the end of the input, kept as text.
+// (Where the scan fails in it, what it counted stays.)
 func (s *Scanner) untag() {
 	if t := &s.tagc; t.live {
 		s.Stats.Malformed[RuleAttrSpace] -= t.space
 		s.Stats.Malformed[RuleName] -= t.names
 		s.Stats.Malformed[RuleQName] -= t.qnames
+		s.Stats.AttrsCut -= t.cut
 		t.live = false
 	}
 }
@@ -178,6 +181,15 @@ func (s *Scanner) badAttrQName(start int) {
 		t.qnames++
 		s.Stats.Malformed[RuleQName]++
 	}
+}
+
+// attrCut counts an attribute past MaxAttrs, not kept. Not inlined: the
+// loop over the attributes stays as short as it was.
+//
+//go:noinline
+func (s *Scanner) attrCut() {
+	s.tagNote().cut++
+	s.Stats.AttrsCut++
 }
 
 // attrSpace counts an attribute with no white space before it.
@@ -317,15 +329,63 @@ func (s *Scanner) textOutside(t []byte) {
 	}
 }
 
+// A place is counted only where the bytes read show a rule broken,
+// whatever bytes would follow them. What the end of the input cuts short,
+// which the bytes that would follow could complete, is not: a reference
+// without its ';', markup kept as text (its "]]>", and as text outside the
+// root element), the dashes that end a comment. The end is reported by
+// what ended the input (a reader's error, which Err gives, where a limit
+// cut it) and, at a clean end, as it was: markup cut off is kept as text
+// and a reference cut off as written, each counted in Repairs, and
+// without Recover an element left open is ErrSyntax. The end of the
+// replacement text of an entity is not the end of the input: that text
+// is whole, and what its end cuts short is counted.
+
+// endsInput reports whether b, a slice of the window, runs to the end of
+// the input (not of the replacement text of an entity): what b ends with,
+// the end may cut short.
+func (s *Scanner) endsInput(b []byte) bool {
+	return s.eof && len(s.frames) == 0 && len(b) > 0 && s.end > 0 && &b[len(b)-1] == &s.buf[s.end-1]
+}
+
+// refOpen reports whether raw, a '&' and what follows it, which is no
+// reference, could be the start of a named reference that more bytes
+// complete: a name so far, no longer than MaxEntityName, without its ';'.
+func refOpen(raw []byte) bool {
+	if len(raw) > MaxEntityName+1 {
+		return false
+	}
+	for _, c := range raw[1:] {
+		switch c {
+		case '&', '<', '>', '"', '\'', ' ', '\t', '\n', '\r', '#', ';':
+			return false
+		}
+	}
+	return true
+}
+
+// opensMarkup reports whether b, a '<' and what follows it, could be the
+// start of a comment, a CDATA section or a document type declaration,
+// which more bytes complete.
+func opensMarkup(b []byte) bool {
+	return bytes.HasPrefix(commentOpen, b) || bytes.HasPrefix(cdataOpen, b) ||
+		len(b) <= len(doctypeOpen) && bytes.EqualFold(b, doctypeOpen[:len(b)])
+}
+
 var dashes = []byte("--")
 
 // commentFlaws counts what a piece of a comment breaks: b is the window
 // from the piece, n the bytes the piece takes, final whether it is the
 // last piece, before "-->". A "--" in a piece before the last is looked
 // for one byte past it: the cut never falls before "-->", so a "--" there
-// is not its start.
-func (s *Scanner) commentFlaws(b []byte, n int, final bool) {
+// is not its start. atEnd says the end of the input cuts the last piece
+// short, with no "-->": up to two '-' it ends with may start the "-->"
+// that would follow, and are not looked at.
+func (s *Scanner) commentFlaws(b []byte, n int, final, atEnd bool) {
 	s.Stats.Malformed[RuleChar] += nonchars(b, n) + controls(b[:n])
+	for k := 0; atEnd && k < 2 && n > 0 && b[n-1] == '-'; k++ {
+		n--
+	}
 	switch {
 	case !final:
 		s.dashes = s.dashes || bytes.Contains(b[:min(n+1, len(b))], dashes)
