@@ -11,15 +11,16 @@ import (
 // values cut (ValuesCut), element names kept in part for their End tokens
 // (NamesCut), namespace declarations not read (BindingsCut), references
 // kept as written because expanding them would pass a bound
-// (EntitiesCut), and elements nested deeper than MaxDepth read as part of
-// their ancestor (Flattened). Repairs and replaced characters are not
+// (EntitiesCut), elements nested deeper than MaxDepth read as part of
+// their ancestor (Flattened), and document type declarations cut to
+// MaxTokenBytes (DoctypesCut). Repairs and replaced characters are not
 // cuts.
 //
 // A reader reports a non-zero count with the shared code limit.exceeded
 // at severity error, as every cut a bound makes is reported (core README,
 // Bounded input), with CutMessage as its message.
 func (st *Stats) Cuts() int {
-	return st.AttrsCut + st.ValuesCut + st.NamesCut + st.BindingsCut + st.EntitiesCut + st.Flattened
+	return st.AttrsCut + st.ValuesCut + st.NamesCut + st.BindingsCut + st.EntitiesCut + st.Flattened + st.DoctypesCut
 }
 
 // CutMessage describes the cuts Cuts counts, each with its number, in a
@@ -51,6 +52,7 @@ func (st *Stats) CutMessage() string {
 	add(st.BindingsCut, "namespace declaration not read", "namespace declarations not read")
 	add(st.EntitiesCut, "entity reference kept as written, not expanded", "entity references kept as written, not expanded")
 	add(st.Flattened, "element nested too deep read as part of its ancestor", "elements nested too deep read as part of their ancestor")
+	add(st.DoctypesCut, "document type declaration cut to the token limit", "document type declarations cut to the token limit")
 	return b.String()
 }
 
@@ -101,9 +103,10 @@ const (
 	RuleAttrSpace
 	// RuleName: a name that holds a character a name may not hold, or
 	// starts with one a name may not start with ("Name"): an element's,
-	// an attribute's (of those kept, MaxAttrs), or a processing
-	// instruction's target, or a processing instruction with no target.
-	// Counted once for each name.
+	// in its start tag and in its end tag, an attribute's (of those kept,
+	// MaxAttrs), or a processing instruction's target, or a processing
+	// instruction with no target. Counted once for each name, of a start
+	// tag and of an end tag each.
 	RuleName
 	// RuleDuplicateAttr: an attribute given twice in one start tag
 	// ("Unique Att Spec"): by the same name, or, with two prefixes bound
@@ -192,7 +195,8 @@ const (
 	// inside a declaration ("PEs in Internal Subset"). Not what the
 	// declarations mean: nothing is fetched or declared. Counted once
 	// for the declaration; one the scanner repairs, its end not found
-	// where it should be, is counted in Repairs instead.
+	// where it should be, is counted in Repairs instead, and one cut to
+	// MaxTokenBytes (Stats.DoctypesCut) is not looked at.
 	RuleDoctypeSyntax
 
 	// NumRules is the number of rules Malformed counts.

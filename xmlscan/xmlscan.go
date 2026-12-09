@@ -11,7 +11,11 @@
 //     any size is read in bounded memory. Text, CDATA and comments are
 //     delivered in chunks when they do not fit; a tag, a processing
 //     instruction and the document type declaration must fit, up to
-//     Options.MaxTokenBytes. Windows are pooled: Release hands one back.
+//     Options.MaxTokenBytes (with Options.Markup, a document type
+//     declaration that does not is cut there, Stats.DoctypesCut). Input in
+//     memory (NewBytes) is read through a window that slides over it, so
+//     that it is bounded as a reader's is. Windows are pooled: Release
+//     hands one back.
 //   - It reads UTF-8, UTF-16 and what an XML declaration names, decoded by
 //     go-fast-core/charset (encoding.go).
 //   - It resolves namespace prefixes, to the URI and to small numbers the
@@ -114,8 +118,9 @@ var (
 	// ErrDepth: without Options.Recover or Options.FlattenDeep, elements
 	// nested deeper than Options.MaxDepth.
 	ErrDepth = errors.New("xmlscan: elements nested too deeply")
-	// ErrTokenTooLarge: a tag, a processing instruction or the document
-	// type declaration is larger than Options.MaxTokenBytes.
+	// ErrTokenTooLarge: a tag, a processing instruction or, without
+	// Options.Markup, the document type declaration is larger than
+	// Options.MaxTokenBytes, and the input goes on past it.
 	ErrTokenTooLarge = errors.New("xmlscan: a tag is larger than the token limit")
 	// ErrEncoding: an XML declaration names an encoding that is not
 	// decoded.
@@ -151,7 +156,10 @@ type Options struct {
 	// counted in Stats.Flattened. Zero means DefaultMaxDepth.
 	MaxDepth int
 	// MaxTokenBytes bounds the size of one tag, processing instruction or
-	// document type declaration. Zero means DefaultMaxTokenBytes.
+	// document type declaration, read from a reader or from memory alike:
+	// a larger one is ErrTokenTooLarge, but for a document type
+	// declaration with Markup, which is cut (Stats.DoctypesCut). Zero
+	// means DefaultMaxTokenBytes.
 	MaxTokenBytes int
 	// MaxAttrs bounds the attributes kept from one tag; the rest are
 	// counted in Stats.AttrsCut. Zero means DefaultMaxAttrs.
@@ -273,6 +281,12 @@ type Stats struct {
 	// BindingsCut counts namespace declarations not read because those
 	// in scope already hold MaxBindingBytes.
 	BindingsCut int
+	// DoctypesCut counts document type declarations, with
+	// Options.Markup, that do not end in their first MaxTokenBytes
+	// bytes: the Doctype token holds those bytes (to a character's
+	// start), and the rest of the declaration is passed over to its end,
+	// not read.
+	DoctypesCut int
 	// CharRefsReplaced counts character references to no character XML
 	// allows anywhere (&#0;, a surrogate, a number past U+10FFFF), each
 	// read as U+FFFD. Each is counted in Repairs too.
@@ -322,7 +336,7 @@ const (
 type elem struct {
 	nameStart int32 // offset of the qualified name in Scanner.names
 	nameLen   int32 // the bytes kept, at most MaxNameKept
-	fullLen   int32 // the length of the name as written; -1 where it is mended (its name as written is in Scanner.raws), which named matches to no end tag
+	fullLen   int32 // the length of the name as written; -1 where its end tag is looked at in endTag (the name as written is in Scanner.raws), which named matches to no end tag: where the name is mended, breaks a rule of names (RuleName) or is longer than MaxNameKept
 	colon     int32 // index of ':' in the name, or -1
 	bind      int32 // the binding of the element's namespace, or a bind* value
 	space     Space // its number
@@ -359,6 +373,7 @@ const (
 	modeNormal mode = iota
 	modeComment
 	modeCDATA
+	modeDoctype // the rest of a document type declaration cut at the token limit
 )
 
 // frame is the reading state saved while the replacement of an entity
@@ -377,6 +392,7 @@ type frame struct {
 type Scanner struct {
 	r    io.Reader
 	buf  []byte // the window
+	data []byte // the input in memory (NewBytes), over which the window slides
 	pos  int    // start of the unconsumed input in buf
 	end  int    // end of valid data in buf
 	base int64  // offset in the input of buf[0]
@@ -392,17 +408,19 @@ type Scanner struct {
 	spans      bool // Options.Spans
 	decoded    bool
 	baseOffset int64
-	converted  bool      // the input is converted to UTF-8 on the way in
-	started    bool      // the root element has begun
-	doctyped   bool      // a document type declaration has been passed over, or read
-	ended      bool      // the scan reached the end of its input, and counted an input with no element
-	sniffing   bool      // sniff is reading the first bytes, in an encoding not yet known
-	outside    bool      // the run of text being read is outside the root element, and counted
-	cdataOut   bool      // the Text token is of a CDATA section outside the root element, counted at its start
-	dashes     bool      // the comment being read holds "--"
-	startAt    int64     // the offset of the input's first character, after a byte order mark
-	sniffed    uint8     // what sniff found the input to be in (sniffedUTF8, ...)
-	tagc       tagCounts // what the start tag being read breaks (malformed.go)
+	converted  bool        // the input is converted to UTF-8 on the way in
+	started    bool        // the root element has begun
+	doctyped   bool        // a document type declaration has been passed over, or read
+	ended      bool        // the scan reached the end of its input, and counted an input with no element
+	sniffing   bool        // sniff is reading the first bytes, in an encoding not yet known
+	outside    bool        // the run of text being read is outside the root element, and counted
+	cdataOut   bool        // the Text token is of a CDATA section outside the root element, counted at its start
+	dashes     bool        // the comment being read holds "--"
+	startAt    int64       // the offset of the input's first character, after a byte order mark
+	sniffed    uint8       // what sniff found the input to be in (sniffedUTF8, ...)
+	tagc       tagCounts   // what the start tag being read breaks (malformed.go)
+	dt         doctypeScan // where the rest of a document type declaration cut is (modeDoctype)
+	oddEnd     bool        // the input, UTF-16, ends in an odd byte, left out (unitReader): a repair, counted where the scan reaches the end
 	//lint:ignore U1000 read and written with the xmlscanpoison tag (poison.go)
 	poisoned int // with the xmlscanpoison tag: the window is overwritten up to here
 
@@ -465,7 +483,7 @@ type Scanner struct {
 	cutBrackets uint8     // the ']' that end the last text cut short of a '<' (textEnds)
 	cutEnd      int64     // where the text cutBrackets counts for ends (cutAt)
 	fixValue    []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
-	namesHigh   bool      // a name in the current start tag has a byte beyond ASCII
+	namesHigh   bool      // a name in the current start tag has a byte beyond ASCII, or the element's name breaks a rule of names (badElem): names to look at closer
 	dupKeys     []uint64  // the prints of a tag's attributes, sorted (dupAttrs)
 	prefixed    bool      // an attribute of the current start tag has a prefix (attrFlaws)
 	raws        []rawName // the names as written of the open elements that are mended
@@ -543,7 +561,7 @@ func (s *Scanner) Release() {
 		}
 	}
 	s.frames = s.frames[:0]
-	s.buf, s.own, s.r = nil, false, nil
+	s.buf, s.own, s.r, s.data = nil, false, nil, nil
 	s.pos, s.end, s.eof = 0, 0, true
 	s.qname, s.local, s.text, s.target = nil, nil, nil, nil
 	s.attrs, s.tag = s.attrs[:0], nil
@@ -564,7 +582,7 @@ func (s *Scanner) Reset(r io.Reader, opts *Options) {
 		// A tag must not fit where the limit says it does not.
 		s.buf = s.buf[:s.maxToken:s.maxToken]
 	}
-	s.r, s.own = r, true
+	s.r, s.own, s.data = r, true, nil
 	if !s.decoded {
 		s.sniff()
 	}
@@ -578,7 +596,12 @@ func (s *Scanner) ResetBytes(data []byte, opts *Options) {
 	}
 	s.reset(opts)
 	s.r, s.own = nil, false
-	s.buf, s.end, s.eof = data, len(data), true
+	// The window is MaxTokenBytes of data at most, and slides over it as
+	// a reader's window is refilled (slide): a construct is read from
+	// the same bytes in view, and bounded the same, however the input
+	// comes in. Data no larger, the usual case, is in view whole.
+	end := min(len(data), s.maxToken)
+	s.data, s.buf, s.end, s.eof = data, data[:end:end], end, end == len(data)
 	if !s.decoded {
 		s.sniff()
 	}
@@ -587,6 +610,7 @@ func (s *Scanner) ResetBytes(data []byte, opts *Options) {
 
 func (s *Scanner) reset(opts *Options) {
 	s.pos, s.end, s.eof, s.err, s.late, s.mode = 0, 0, false, nil, nil, modeNormal
+	s.oddEnd = false
 	s.kind, s.pendingEnd, s.converted, s.started, s.doctyped = EOF, false, false, false, false
 	s.ended, s.outside, s.cdataOut, s.dashes, s.tagc = false, false, false, false, tagCounts{}
 	s.Stats = Stats{}
@@ -814,6 +838,9 @@ func (s *Scanner) more() bool {
 	if s.eof || s.err != nil {
 		return false
 	}
+	if s.r == nil {
+		return s.slide()
+	}
 	if s.pos > 0 {
 		n := copy(s.buf, s.buf[s.pos:s.end])
 		s.base += int64(s.pos)
@@ -821,13 +848,9 @@ func (s *Scanner) more() bool {
 	}
 	if s.end == len(s.buf) {
 		if len(s.buf) >= s.maxToken {
-			err := ErrTokenTooLarge
-			if s.mode == modeNormal && s.end > 0 && s.buf[0] != '<' {
-				// Text that cannot be cut: a character reference
-				// with more digits than the window holds.
-				err = ErrReferenceTooLarge
+			if !s.endsHere() {
+				s.tooLarge()
 			}
-			s.fail(fmt.Errorf("%w (%d bytes) at byte %d", err, s.maxToken, s.here()))
 			return false
 		}
 		grown := make([]byte, min(2*len(s.buf), s.maxToken))
@@ -875,6 +898,67 @@ func (s *Scanner) more() bool {
 	return added
 }
 
+// endsHere reports whether the input ends with the window, which is full
+// at the token limit: a construct that runs to the end of the input there
+// is not larger than the limit, and is read as input in memory that ends
+// there is read (NewBytes, whose window slides over it). It reads with a
+// few bytes of room, none of which it keeps: where the input goes on, the
+// scan ends with ErrTokenTooLarge. An error from the reader ends the input
+// as more takes one.
+func (s *Scanner) endsHere() bool {
+	var probe [utf8.UTFMax]byte
+	for idle := 0; idle < 64; idle++ {
+		n, err := s.r.Read(probe[:])
+		if n > 0 {
+			return false
+		}
+		if err != nil {
+			s.eof = true
+			if err != io.EOF {
+				if !s.converted && !s.sniffing {
+					s.end -= cutRune(s.buf[:s.end])
+				}
+				if s.end == 0 {
+					s.fail(err)
+				} else {
+					s.late = err
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// tooLarge ends the scan where the window, at the token limit, holds
+// from its start a construct that does not end in it.
+func (s *Scanner) tooLarge() {
+	err := ErrTokenTooLarge
+	if s.mode == modeNormal && s.end > s.pos && s.buf[s.pos] != '<' {
+		// Text that cannot be cut: a character reference with more
+		// digits than the window holds.
+		err = ErrReferenceTooLarge
+	}
+	s.fail(fmt.Errorf("%w (%d bytes) at byte %d", err, s.maxToken, s.here()))
+}
+
+// slide moves the window over input in memory (NewBytes) to start where
+// the unconsumed input starts, and to hold MaxTokenBytes of it, as more
+// refills a reader's window: nothing is copied. It reports whether any
+// bytes came into view.
+func (s *Scanner) slide() bool {
+	from := int(s.base-s.baseOffset) + s.pos
+	to := min(len(s.data), from+s.maxToken)
+	if to-from == s.end-s.pos {
+		s.tooLarge() // the window holds MaxTokenBytes from where it starts
+		return false
+	}
+	s.base += int64(s.pos)
+	s.buf, s.pos, s.end = s.data[from:to:to], 0, to-from
+	s.eof = to == len(s.data)
+	return true
+}
+
 // Next advances to the next token and returns its kind.
 func (s *Scanner) Next() Kind {
 	if s.err != nil {
@@ -908,6 +992,12 @@ func (s *Scanner) Next() Kind {
 		if s.pos >= s.end && !s.more() {
 			if s.err != nil {
 				return EOF
+			}
+			if s.oddEnd && len(s.frames) == 0 {
+				// Counted here, where all the input before it is read,
+				// not where it is read: the same however it comes in.
+				s.oddEnd = false
+				s.Stats.Repairs++
 			}
 			if s.mode != modeNormal {
 				if s.unterminatedMode() {
@@ -943,10 +1033,16 @@ func (s *Scanner) Next() Kind {
 		var status scanStatus
 		s.ascii = false // set by decodeText for the token it reads
 		switch {
-		case s.mode == modeComment:
-			status = s.comment()
-		case s.mode == modeCDATA:
-			status = s.cdata()
+		case s.mode != modeNormal:
+			// One test for the three modes, the usual case none.
+			switch s.mode {
+			case modeComment:
+				status = s.comment()
+			case modeCDATA:
+				status = s.cdata()
+			default:
+				status = s.doctypeRest()
+			}
 		case s.buf[s.pos] != '<':
 			status = s.charData()
 		default:
@@ -1008,9 +1104,23 @@ const (
 	failed                     // the scan has failed
 )
 
-// unterminatedMode ends a comment or CDATA section that runs to the end
-// of the input, and reports whether that made a token.
+// unterminatedMode ends a comment, a CDATA section or the rest of a
+// document type declaration cut that runs to the end of the input, and
+// reports whether that made a token.
 func (s *Scanner) unterminatedMode() bool {
+	if s.mode == modeDoctype {
+		s.mode = modeNormal
+		// It ends there, as doctypeEnd ends one at a clean end: a
+		// repair where it is inside a literal, a comment or a
+		// processing instruction, else markup cut off at the end.
+		if s.dt.in == 0 && !s.repair("unexpected end of input") {
+			return false
+		}
+		if s.dt.in != 0 {
+			s.Stats.Repairs++
+		}
+		return false
+	}
 	what := "comment is not terminated"
 	if s.mode == modeCDATA {
 		what = "CDATA section is not terminated"
@@ -1370,7 +1480,13 @@ func (s *Scanner) section(term []byte) (n, used int, final, ok bool) {
 	case i >= 0 && i <= MaxChunk:
 		return i, i + len(term), true, true
 	case i < 0 && whole && s.cleanEnd() && len(b) <= MaxChunk:
-		// Not terminated: what there is is the content.
+		// Not terminated: what there is is the content. Without Recover
+		// it is read first, and the end of the input is then ErrSyntax
+		// (unterminatedMode), so that what is read and counted before
+		// the error does not depend on how much of it was in view.
+		if !s.recover {
+			return len(b), len(b), false, true
+		}
 		what := "comment is not terminated"
 		if term[0] == ']' {
 			what = "CDATA section is not terminated"
@@ -1448,9 +1564,14 @@ func (s *Scanner) skipComment() scanStatus {
 		return skipped
 	}
 	if s.cleanEnd() {
-		if !s.repair("comment is not terminated") {
-			return failed
+		if !s.recover {
+			// Read first, as in pieces; the end of the input is then
+			// ErrSyntax (unterminatedMode).
+			s.commentFlaws(b, len(b), false, false)
+			s.pos = s.end
+			return skipped
 		}
+		s.repair("comment is not terminated")
 		s.commentFlaws(b, len(b), true, len(s.frames) == 0)
 		s.pos, s.mode = s.end, modeNormal
 		return skipped
@@ -1566,16 +1687,21 @@ func (s *Scanner) markup() scanStatus {
 			if !s.tokens {
 				return s.doctype(b)
 			}
-			// final: no more input will come into view, at the end of
-			// the input or with the window at the token limit. The
-			// declaration's own window is the token limit.
-			final := s.cleanEnd() || len(b) >= s.maxToken
+			// The declaration's own window is the token limit: one that
+			// does not end in it is cut (doctypeCut), whether or not
+			// the input ends there, so that it is cut the same however
+			// the input comes in. final: no more input will come into
+			// view, at a clean end.
+			cut := len(b) >= s.maxToken
 			win := b
-			if final {
-				win = b[:min(len(b), s.maxToken)]
+			if cut {
+				win = b[:s.maxToken]
 			}
-			n, repaired := doctypeEnd(win, final)
+			n, repaired := doctypeEnd(win, s.cleanEnd() && !cut)
 			if n < 0 {
+				if cut {
+					return s.doctypeCut(win)
+				}
 				return needMore
 			}
 			if repaired {
@@ -1654,6 +1780,133 @@ func (s *Scanner) doctype(b []byte) scanStatus {
 		}
 	}
 	return needMore
+}
+
+// doctypeCut emits the Doctype token of a declaration that does not end in
+// win, the window at the token limit (Options.MaxTokenBytes): it holds
+// what is in win, to a character's start, and the rest is passed over to
+// the declaration's end (doctypeRest), which more input shows: a bound's
+// cut, counted in Stats.DoctypesCut, not read as text. What a declaration
+// cut breaks is not looked at, but for the characters XML does not allow
+// in what the token holds: its syntax cannot be told from a part of it.
+func (s *Scanner) doctypeCut(win []byte) scanStatus {
+	s.dt = doctypeScan{}
+	n, done := s.dt.step(win[len(doctypeOpen):], false)
+	if done {
+		// doctypeEnd and step end a declaration alike: not met.
+		return needMore
+	}
+	n += len(doctypeOpen)
+	n -= cutRune(win[:n])
+	m := &s.Stats.Malformed
+	if s.started || s.doctyped || !bytes.HasPrefix(win, doctypeOpen) {
+		m[RuleDoctype]++
+	}
+	m[RuleChar] += nonchars(win, n) + controls(win[:n])
+	s.Stats.DoctypesCut++
+	s.doctyped = true
+	s.tokStart = s.here()
+	s.text = win[len(doctypeOpen):n]
+	s.pos += n
+	s.tokEnd = s.hereEnd()
+	s.kind = Doctype
+	s.mode = modeDoctype
+	return emitted
+}
+
+// doctypeRest passes over the rest of a document type declaration cut
+// (doctypeCut), to its end.
+func (s *Scanner) doctypeRest() scanStatus {
+	n, done := s.dt.step(s.buf[s.pos:s.end], s.cleanEnd())
+	s.pos += n
+	if done {
+		s.mode = modeNormal
+		return skipped
+	}
+	if s.pos < s.end {
+		return needMore // what is left may start a "-->", "?>" or "<!--"
+	}
+	return skipped
+}
+
+// doctypeScan is where a scan of a document type declaration is, read a
+// piece at a time, by doctypeEnd's grammar: the depth of its internal
+// subset, and what it is in: a literal (its quote), a comment ('-') or a
+// processing instruction ('?'), or nothing (0).
+type doctypeScan struct {
+	depth int
+	in    byte
+}
+
+// step scans b, the declaration from where the scan is, and reports how
+// many bytes it took and whether the declaration ends there: after its
+// '>', or before a '<' that starts no comment or processing instruction
+// outside the internal subset, or in a literal there, which cuts it off
+// as doctypeEnd cuts it off. Unless final, it takes none of the last bytes
+// that may start a "-->", a "?>" or a "<!--" more bytes complete.
+func (d *doctypeScan) step(b []byte, final bool) (n int, done bool) {
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch d.in {
+		case '"', '\'':
+			switch {
+			case c == d.in:
+				d.in = 0
+			case c == '<' && d.depth == 0:
+				return i, true
+			}
+		case '-':
+			if c == '-' {
+				if i+2 >= len(b) && !final {
+					return i, false
+				}
+				if i+2 < len(b) && b[i+1] == '-' && b[i+2] == '>' {
+					d.in = 0
+					i += 2
+				}
+			}
+		case '?':
+			if c == '?' {
+				if i+1 >= len(b) && !final {
+					return i, false
+				}
+				if i+1 < len(b) && b[i+1] == '>' {
+					d.in = 0
+					i++
+				}
+			}
+		default:
+			switch c {
+			case '"', '\'':
+				d.in = c
+			case '<':
+				if i+3 >= len(b) && !final {
+					return i, false
+				}
+				switch {
+				case bytes.HasPrefix(b[i:], commentOpen):
+					d.in = '-'
+					i += len(commentOpen) - 1
+				case i+1 < len(b) && b[i+1] == '?':
+					d.in = '?'
+					i++
+				case d.depth == 0:
+					return i, true
+				}
+			case '[':
+				d.depth++
+			case ']':
+				if d.depth > 0 {
+					d.depth--
+				}
+			case '>':
+				if d.depth == 0 {
+					return i + 1, true
+				}
+			}
+		}
+	}
+	return len(b), false
 }
 
 // doctypeEnd returns the length of the document type declaration at the
@@ -1804,6 +2057,7 @@ func (s *Scanner) endTag(b []byte) scanStatus {
 			break
 		}
 	}
+	s.endName(name)
 	if 2+len(name) < i {
 		s.endTagFlaws(b[2+len(name) : i])
 	}
@@ -2412,10 +2666,19 @@ var xmlnsPrefix = []byte("xmlns")
 // be "xmlns", the only way the tag can hold a namespace declaration.
 func (s *Scanner) push(name []byte, colon int, declares bool) {
 	full, fcolon := name, colon
+	// The end tag of an element whose name breaks a rule of names, or is
+	// longer than MaxNameKept, is looked at in endTag, where its own name
+	// is counted (endName): fullLen is -1, which no end tag matches in
+	// place, and its name as written is in raws, as that of an element
+	// whose name is mended; a name not mended is its kept bytes, not
+	// copied again. The usual tag pays no test for it: badElem sets
+	// namesHigh, and a long name is looked at where it is cut.
+	odd := false
 	if s.namesHigh {
-		s.highNames(s.tag, name)
+		odd = s.highNames(s.tag, name) || s.tagc.live && s.tagc.elem
 		full, fcolon = s.fixNames(name, colon)
 	}
+	flen := int32(len(full))
 	kept, long := full, false
 	if len(kept) > MaxNameKept {
 		// Cut where a character starts, as charset.CutUTF8 does, written
@@ -2426,12 +2689,18 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 		}
 		kept = kept[:n]
 		long = true
+		if s.namesHigh {
+			odd = true
+		} else {
+			s.raws = append(s.raws, rawName{int32(len(s.names)), int32(n), int32(len(name))})
+			flen = -1
+		}
 		s.Stats.NamesCut++
 	}
 	e := elem{
 		nameStart: int32(len(s.names)),
 		nameLen:   int32(len(kept)),
-		fullLen:   int32(len(full)),
+		fullLen:   flen,
 		colon:     int32(fcolon),
 		bindMark:  int32(len(s.binds)),
 		bindBytes: int32(len(s.bindNames)),
@@ -2490,12 +2759,17 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 	e.space = s.spaceOf(e.bind)
 resolved:
 	s.names = append(s.names, kept...)
-	if s.namesHigh && len(name) > 0 && (len(full) != len(name) || &full[0] != &name[0]) {
-		// Mended: the name as written follows, for its end tag.
-		raw := name[:min(len(name), MaxNameKept)]
-		s.raws = append(s.raws, rawName{int32(len(s.names)), int32(len(raw)), int32(len(name))})
-		s.names = append(s.names, raw...)
-		e.fullLen = -1
+	if s.namesHigh && len(name) > 0 {
+		if len(full) != len(name) || &full[0] != &name[0] {
+			// Mended: the name as written follows, for its end tag.
+			raw := name[:min(len(name), MaxNameKept)]
+			s.raws = append(s.raws, rawName{int32(len(s.names)), int32(len(raw)), int32(len(name))})
+			s.names = append(s.names, raw...)
+			e.fullLen = -1
+		} else if odd {
+			s.raws = append(s.raws, rawName{e.nameStart, e.nameLen, int32(len(name))})
+			e.fullLen = -1
+		}
 	}
 	s.stack = append(s.stack, e)
 	// The Start token has the whole name; only the End token has the

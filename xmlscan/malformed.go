@@ -143,6 +143,8 @@ func (s *Scanner) badElem() {
 		t.elem = true
 		t.names++
 		s.Stats.Malformed[RuleName]++
+		// For push: its end tag is looked at in endTag.
+		s.namesHigh = true
 	}
 }
 
@@ -221,16 +223,19 @@ var attrFirst = func() (t [256]uint8) {
 // start with, other than those an ASCII byte already makes count
 // (asciiBad): the element's, name, and those of the attributes kept.
 // Names beyond ASCII are few, and are looked at here, out of the loops.
-func (s *Scanner) highNames(b, name []byte) {
+// It reports whether the element's name is counted here.
+func (s *Scanner) highNames(b, name []byte) (elem bool) {
 	m := &s.Stats.Malformed
 	if !asciiBad(name) && !validName(name) {
 		m[RuleName]++
+		elem = true
 	}
 	for i := range s.attrs {
 		if a := &s.attrs[i]; !asciiBad(b[a.name:a.nameEnd]) && !validName(b[a.name:a.nameEnd]) {
 			m[RuleName]++
 		}
 	}
+	return elem
 }
 
 // asciiBad reports whether a name holds an ASCII byte a name may not
@@ -692,6 +697,15 @@ func (s *Scanner) attrFlaws(colon int) {
 func (s *Scanner) elemQName(name []byte, colon int) {
 	if qnameBad(name, colon) && bytes.IndexByte(name[colon+1:], ':') < 0 {
 		s.Stats.Malformed[RuleQName]++
+	}
+}
+
+// endName counts name, an end tag's, in RuleName where it holds a
+// character a name may not hold, or starts with one it may not start
+// with, as a start tag's name is counted.
+func (s *Scanner) endName(name []byte) {
+	if asciiBad(name) || !validName(name) {
+		s.Stats.Malformed[RuleName]++
 	}
 }
 

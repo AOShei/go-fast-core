@@ -1,6 +1,7 @@
 package xmlscan
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ var malformedCases = []struct {
 	{"no space between attributes", `<a x="1"y="2" z='3'w='4' v="5"/>`, Options{},
 		`<a@0 x@0="1" y@0="2" z@0="3" w@0="4" v@0="5"> </a>`, map[Rule]int{RuleAttrSpace: 2}},
 	{"names", `<a$b x$$y="1" -z="2" é="3"><c×d/><·e/></a$b>`, Options{},
-		`<a$b@0 x$$y@0="1" -z@0="2" é@0="3"> <c×d@0> </c×d> <·e@0> </·e> </a$b>`, map[Rule]int{RuleName: 5}},
+		`<a$b@0 x$$y@0="1" -z@0="2" é@0="3"> <c×d@0> </c×d> <·e@0> </·e> </a$b>`, map[Rule]int{RuleName: 6}}, // the end tag </a$b> too
 	{"processing instruction targets", `<a><?1p x?><? x?><?é ?></a>`, Options{},
 		`<a@0> </a>`, map[Rule]int{RuleName: 2}},
 	{"comments", `<a><!-- x -- y -- z --><!-- x ---><!-- fine - here --></a>`, Options{},
@@ -299,35 +300,42 @@ func TestMalformedMessage(t *testing.T) {
 	}
 }
 
-// FuzzMalformed holds that what is counted, and the tokens, do not depend
-// on how the input comes in: all at once, or in pieces into small windows,
+// FuzzMalformed holds that what is read does not depend on how the input
+// comes in: the tokens, the error and every count of Stats are the same
+// read all at once (NewBytes), through a reader into the default window,
+// and a few bytes at a time into windows of as many bytes (newWindow),
 // where start tags, comments and text are read in pieces or again from
-// their start. With Recover, with Markup and without either; for input
-// read to its end without an error.
+// their start; read to a clean end or to an error of the XML. With
+// Recover, with Markup, with neither, with all three of Recover, Markup
+// and Spans, and with small bounds (MaxTokenBytes, MaxAttrs,
+// MaxValueBytes, MaxDepth with FlattenDeep), which cut the same however
+// the input comes in.
 func FuzzMalformed(f *testing.F) {
 	for _, c := range malformedCases {
 		f.Add([]byte(c.in))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		for _, opts := range []Options{{}, {Recover: true}, {Markup: true}} {
+		for _, opts := range []Options{{}, {Recover: true}, {Markup: true}, {Recover: true, Markup: true, Spans: true},
+			{Markup: true, MaxTokenBytes: 48, MaxAttrs: 2, MaxValueBytes: 5, MaxDepth: 3, FlattenDeep: true}} {
 			opts.Spaces = testSpaces
 			whole := NewBytes(data, &opts)
 			want, wantErr := dump(whole)
-			for _, size := range []int{1, 3, 7, 64} {
-				o := opts
-				o.BufferSize = max(size, 4)
-				s := New(&slowReader{data: data, step: size}, &o)
+			for _, size := range []int{0, 1, 3, 7, 64} {
+				var s *Scanner
+				if size == 0 {
+					s = New(bytes.NewReader(data), &opts)
+				} else {
+					s = newWindow(&slowReader{data: data, step: size}, &opts, size)
+				}
 				got, err := dump(s)
-				if err != nil || wantErr != nil {
-					// What is read before an error depends on where
-					// the windows end, as it did before anything was counted.
-					continue
+				if fmt.Sprint(err) != fmt.Sprint(wantErr) {
+					t.Fatalf("%+v in pieces of %d: %v, whole: %v", opts, size, err, wantErr)
 				}
 				if got != want {
 					t.Fatalf("%+v in pieces of %d:\n%s\nwhole:\n%s", opts, size, got, want)
 				}
-				if s.Stats.Malformed != whole.Stats.Malformed {
-					t.Fatalf("%+v in pieces of %d: %v, whole: %v", opts, size, s.Stats.Malformed, whole.Stats.Malformed)
+				if s.Stats != whole.Stats {
+					t.Fatalf("%+v in pieces of %d: %+v, whole: %+v", opts, size, s.Stats, whole.Stats)
 				}
 			}
 		}
