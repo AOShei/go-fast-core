@@ -10,6 +10,7 @@
 ./numfmt FuzzNumFmt
 ./numfmt FuzzWhole
 ./numfmt FuzzCache
+./headercode FuzzText
 ./ziprecover FuzzRecover
 ./inflate FuzzZlib
 ./inflate FuzzRaw
@@ -27,6 +28,7 @@
 ./xmlscan FuzzXML
 ./xmlscan FuzzXMLScanner
 ./xmlscan FuzzSkip
+./xmlscan FuzzFlattenDeep
 ./cfb FuzzCFB
 ./cfb FuzzAppendLower
 ./vba FuzzProject
