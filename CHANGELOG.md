@@ -2,6 +2,10 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **`headercode`, new: one reader for the code of Excel's page headers and footers.** `Text` gives a header's or footer's text from its code, the same in a .xlsx sheet's `headerFooter` and a .xls sheet's Header and Footer records: the left, centre and right sections in that order with a tab between two, the fields as Excel's dialog names them (`&[Page]`, `&[Pages]`, `&[Date]` and the others), `&&` a single `&`, fonts, sizes, colours and styles left out. go-fast-ooxml and go-fast-msbin each had the same 56 lines; it is theirs, with one fix: a character beyond ASCII after `&`, or in the six bytes after `&K` (a colour), was cut, leaving bytes that are not UTF-8; it is now kept whole. Every other code reads as before (`TestTextAsReference` compares the two over the 624,805 sequences of up to four of 28 pieces that the old code read whole; `FuzzText`). `TestText`.
+
 ## v0.5.0 (schema 0.4)
 
 - **The module moved to `github.com/go-fast-docs/go-fast-core`**, with the repository, which is now in the go-fast-docs organisation. Import it by its new path; nothing else changed in the code. Versions up to v0.4.10 stay available under the old path, `github.com/AOShei/go-fast-core`, from the Go module proxy.

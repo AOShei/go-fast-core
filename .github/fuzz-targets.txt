@@ -10,6 +10,7 @@
 ./numfmt FuzzNumFmt
 ./numfmt FuzzWhole
 ./numfmt FuzzCache
+./headercode FuzzText
 ./ziprecover FuzzRecover
 ./inflate FuzzZlib
 ./inflate FuzzRaw
