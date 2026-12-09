@@ -103,7 +103,8 @@ func refEncode(v any, opts JSONOptions) ([]byte, error) {
 }
 
 // checkJSON compares what AppendJSON writes for d, and for its parts
-// and blocks, with what encoding/json writes for them.
+// and blocks, with what encoding/json writes for them; and what a
+// JSONWriter writes for d a part at a time with what AppendJSON writes.
 func checkJSON(t *testing.T, d *Document) {
 	t.Helper()
 	same := func(what string, o JSONOptions, got []byte, gotErr error, want []byte, wantErr error) {
@@ -129,6 +130,9 @@ func checkJSON(t *testing.T, d *Document) {
 			got = got[1:]
 		}
 		same("Document", o, got, gotErr, want, wantErr)
+	}
+	for _, o := range jsonCases {
+		checkJSONByParts(t, d, o)
 	}
 	want, wantErr := refMarshal(d)
 	got, gotErr := d.AppendJSON(nil, &JSONOptions{EscapeHTML: true})
