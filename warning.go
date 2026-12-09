@@ -81,7 +81,8 @@ const (
 
 	// WarnInputUnreadContent: the input holds content of a kind the
 	// extractor does not read (an equation, a sound or video clip, a
-	// plug-in, a dialog sheet); the message names the kind and how many,
+	// plug-in, a dialog sheet, code it does not read as text: see
+	// WarnInputActiveContent); the message names the kind and how many,
 	// worded by UnreadContentMessage. It is not in the output. Severity
 	// warning.
 	WarnInputUnreadContent = "input.unread_content"
@@ -100,10 +101,16 @@ const (
 	// WarnInputActiveContent: the input contains something meant to be
 	// run, or an instruction to run something: macros, scripts, an action
 	// that starts a program or opens a file (a PDF Launch action). It is
-	// never run; code or script text may be read as text into the stored
-	// part. The message is ActiveContentMessage's. An instruction that
-	// names a file or address outside the input is also
-	// WarnInputExternalReference; the two are separate facts.
+	// never run. Severity info: its code or script text is read as text
+	// into the stored part (or, where it belongs to a page, onto that page,
+	// marked StoredMacro; a field's instruction into the field's note,
+	// StoredFieldCode), and only running it is withheld, so nothing is left
+	// out. Code that is not read as text (a compiled or encrypted macro, a
+	// binary OLE action, anything whose text is not given) is left out, and
+	// is also counted in WarnInputUnreadContent, at severity warning. The
+	// message is ActiveContentMessage's. An instruction that names a file
+	// or address outside the input is also WarnInputExternalReference; the
+	// two are separate facts.
 	WarnInputActiveContent = "input.active_content"
 
 	// WarnInputExternalReference: the input refers to a file or address
@@ -287,7 +294,10 @@ func countedList(items []counted) string {
 // ActiveContentMessage: One names one of them ("VBA project (macros)"),
 // Many any other number ("VBA projects (macros)"). Stored says its code
 // or text is read as text into the stored part (as a macro or script
-// block); otherwise it is not read.
+// block), which the message then says. A kind that is not Stored either
+// has its text given elsewhere (a field's instruction, in the field's
+// note) or is not read as text, and is then also counted in
+// WarnInputUnreadContent.
 type Active struct {
 	N         int
 	One, Many string
@@ -300,7 +310,8 @@ type Active struct {
 // kind added together), whether it was read as text into the stored part,
 // and that none of it is run: "3 scripts (read as text into the stored
 // part), 1 DDE field; none of it is run". It returns "" when nothing is
-// counted, and then no warning is raised.
+// counted, and then no warning is raised. The warning is SeverityInfo
+// (WarnInputActiveContent says why).
 func ActiveContentMessage(items []Active) string {
 	kinds := make([]counted, 0, len(items))
 	for _, it := range items {
