@@ -42,6 +42,13 @@ func TestKindOf(t *testing.T) {
 		{`INCLUDE a.doc`, External},
 		{`LINK Excel.Sheet.8 "a.xls" "" \a`, External},
 		{`IMPORT a.wmf`, External},
+		{`DATABASE \d "C:\\data\\orders.mdb" \s "SELECT * FROM Orders" \c "DSN=MS Access Database"`, External},
+		{`RD "C:\\docs\\chapter2.docx" \f`, External},
+		{`rd chapter3.doc`, External},
+		{`RDS x`, Other},
+		{`CONTROL Forms.CommandButton.1 \s`, Control},
+		{`HTMLCONTROL Forms.HTML:Submit.1`, Control},
+		{`CONTROLS x`, Other},
 		{`DDE excel a.xls`, Active},
 		{`DDEAUTO excel a.xls`, Active},
 		{`MACROBUTTON Sauver Cliquez ici`, Macro},
@@ -62,7 +69,7 @@ func TestKindOf(t *testing.T) {
 }
 
 func TestKindOfNumber(t *testing.T) {
-	want := map[byte]Kind{0x43: External, 0x44: External, 0x24: External, 0x38: External, 0x37: External, 0x2D: Active, 0x2E: Active, 0x33: Macro}
+	want := map[byte]Kind{0x43: External, 0x44: External, 0x24: External, 0x38: External, 0x37: External, 0x2D: Active, 0x2E: Active, 0x33: Macro, 0x57: Control, 0x5B: Control}
 	for n := 0; n < 256; n++ {
 		if got := KindOfNumber(byte(n)); got != want[byte(n)] {
 			t.Errorf("KindOfNumber(%#x) = %v, want %v", n, got, want[byte(n)])
@@ -104,7 +111,7 @@ func FuzzType(f *testing.F) {
 }
 
 func TestKindString(t *testing.T) {
-	for k, want := range map[Kind]string{Other: "other", External: "external", Active: "active", Macro: "macro", Script: "script"} {
+	for k, want := range map[Kind]string{Other: "other", External: "external", Active: "active", Macro: "macro", Control: "control", Script: "script"} {
 		if got := k.String(); got != want {
 			t.Errorf("%d.String() = %q, want %q", k, got, want)
 		}

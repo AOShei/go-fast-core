@@ -72,7 +72,9 @@ const (
 	Other Kind = iota
 	// External is a field that takes its result from a file or address
 	// outside the document: INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK,
-	// IMPORT. Raised as input.external_reference.
+	// IMPORT; DATABASE, the result of a query of a database or another
+	// data source; RD, a file whose entries a table of contents or an
+	// index takes in. Raised as input.external_reference.
 	External
 	// Active is a field that asks another program for data: DDE,
 	// DDEAUTO. Raised as input.active_content.
@@ -82,6 +84,11 @@ const (
 	// input.active_content, as a field that runs a macro (go-fast-odf's
 	// kind for text:execute-macro, into which LibreOffice reads it).
 	Macro
+	// Control is a field that stands for an ActiveX control, whose
+	// result is the control's object: CONTROL, HTMLCONTROL. Raised as
+	// input.active_content, as an ActiveX control (go-fast-rtf's kind
+	// for \objocx).
+	Control
 	// Script is a HYPERLINK field whose address runs a script when the
 	// link is followed, a javascript: or vbscript: address (ScriptLink).
 	// Raised as input.active_content. KindOf and KindOfNumber, which read
@@ -98,6 +105,8 @@ func (k Kind) String() string {
 		return "active"
 	case Macro:
 		return "macro"
+	case Control:
+		return "control"
 	case Script:
 		return "script"
 	}
@@ -107,12 +116,14 @@ func (k Kind) String() string {
 // KindOf returns the kind of a field by its type, as Type returns it.
 func KindOf(typ string) Kind {
 	switch typ {
-	case "INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "LINK", "IMPORT":
+	case "INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "LINK", "IMPORT", "DATABASE", "RD":
 		return External
 	case "DDE", "DDEAUTO":
 		return Active
 	case "MACROBUTTON":
 		return Macro
+	case "CONTROL", "HTMLCONTROL":
+		return Control
 	}
 	return Other
 }
@@ -129,6 +140,8 @@ func KindOfNumber(flt byte) Kind {
 		return Active
 	case 0x33: // MACROBUTTON
 		return Macro
+	case 0x57, 0x5B: // CONTROL, HTMLCONTROL
+		return Control
 	}
 	return Other
 }
