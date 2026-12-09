@@ -44,6 +44,11 @@ func TestKindOf(t *testing.T) {
 		{`IMPORT a.wmf`, External},
 		{`DDE excel a.xls`, Active},
 		{`DDEAUTO excel a.xls`, Active},
+		{`MACROBUTTON Sauver Cliquez ici`, Macro},
+		{` macrobutton "Normal.NewMacros.Run" Click`, Macro},
+		{`GOTOBUTTON Fin Aller à la fin`, Other}, // jumps inside the document
+		{`PRINT "showpage"`, Other},
+		{`MACROBUTTONS x`, Other},
 		{`HYPERLINK "http://a"`, Other},
 		{`PAGE`, Other},
 		{`INCLUDEPICTURES x`, Other},
@@ -57,7 +62,7 @@ func TestKindOf(t *testing.T) {
 }
 
 func TestKindOfNumber(t *testing.T) {
-	want := map[byte]Kind{0x43: External, 0x44: External, 0x24: External, 0x38: External, 0x37: External, 0x2D: Active, 0x2E: Active}
+	want := map[byte]Kind{0x43: External, 0x44: External, 0x24: External, 0x38: External, 0x37: External, 0x2D: Active, 0x2E: Active, 0x33: Macro}
 	for n := 0; n < 256; n++ {
 		if got := KindOfNumber(byte(n)); got != want[byte(n)] {
 			t.Errorf("KindOfNumber(%#x) = %v, want %v", n, got, want[byte(n)])
@@ -92,4 +97,12 @@ func FuzzType(f *testing.F) {
 		}
 		_ = KindOf(typ)
 	})
+}
+
+func TestKindString(t *testing.T) {
+	for k, want := range map[Kind]string{Other: "other", External: "external", Active: "active", Macro: "macro"} {
+		if got := k.String(); got != want {
+			t.Errorf("%d.String() = %q, want %q", k, got, want)
+		}
+	}
 }

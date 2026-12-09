@@ -77,6 +77,11 @@ const (
 	// Active is a field that asks another program for data: DDE,
 	// DDEAUTO. Raised as input.active_content.
 	Active
+	// Macro is a field that runs a macro when it is clicked:
+	// MACROBUTTON, whose instruction names the macro. Raised as
+	// input.active_content, counted as an action that runs a macro (as a
+	// PowerPoint action that runs one is).
+	Macro
 )
 
 // String returns the name of the kind.
@@ -86,6 +91,8 @@ func (k Kind) String() string {
 		return "external"
 	case Active:
 		return "active"
+	case Macro:
+		return "macro"
 	}
 	return "other"
 }
@@ -97,6 +104,8 @@ func KindOf(typ string) Kind {
 		return External
 	case "DDE", "DDEAUTO":
 		return Active
+	case "MACROBUTTON":
+		return Macro
 	}
 	return Other
 }
@@ -111,6 +120,8 @@ func KindOfNumber(flt byte) Kind {
 		return External
 	case 0x2D, 0x2E: // DDE, DDEAUTO
 		return Active
+	case 0x33: // MACROBUTTON
+		return Macro
 	}
 	return Other
 }
