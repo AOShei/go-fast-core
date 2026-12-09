@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -320,5 +321,51 @@ func TestWindowHoldsThePart(t *testing.T) {
 	}
 	if o := p.Window("nothing", nil); o != nil {
 		t.Errorf("window for nothing %+v", o)
+	}
+}
+
+// TestMalformed: what breaks a rule of XML in the table of content types
+// and the relationships parts the package reads is counted, a part read
+// twice once.
+func TestMalformed(t *testing.T) {
+	p := open(t, zipOf(t,
+		zm{name: "[Content_Types].xml", body: strings.Replace(types, `<Default Extension="XML"`, `<Default Extension="XML" Extension="xml"`, 1)},
+		zm{name: "_rels/.rels", body: strings.Replace(rels, `</Relationships>`, `x]]></Relationships>`, 1)},
+		zm{name: "a/_rels/b.xml.rels", body: rels},
+	), noLimits)
+	if got := p.Malformed(); got != (xmlscan.Malformed{xmlscan.RuleDuplicateAttr: 1}) {
+		t.Errorf("content types: %v", got.Message())
+	}
+	for range 2 {
+		if _, err := p.Rels(""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Rels("a/b.xml"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := p.Malformed(); got != (xmlscan.Malformed{xmlscan.RuleDuplicateAttr: 1, xmlscan.RuleCDATAEnd: 1}) {
+		t.Errorf("and relationships: %v", got.Message())
+	}
+}
+
+// TestSetMalformedFunc: the function is given what was counted so far at
+// once, then each reading that counts any.
+func TestSetMalformedFunc(t *testing.T) {
+	p := open(t, zipOf(t,
+		zm{name: "[Content_Types].xml", body: strings.Replace(types, `<Default Extension="XML"`, `<Default Extension="XML" Extension="xml"`, 1)},
+		zm{name: "_rels/.rels", body: strings.Replace(rels, `</Relationships>`, `x]]></Relationships>`, 1)},
+	), noLimits)
+	var got []string
+	p.SetMalformedFunc(func(name string, m xmlscan.Malformed) { got = append(got, name+": "+m.Message()) })
+	for range 2 {
+		if _, err := p.Rels(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const lead = "1 place breaks the rules of XML, read as written: "
+	want := []string{`[content_types].xml: ` + lead + `1 attribute given twice in one tag`, `_rels/.rels: ` + lead + `1 "]]>" in text`, `_rels/.rels: ` + lead + `1 "]]>" in text`}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

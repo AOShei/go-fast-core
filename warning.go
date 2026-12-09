@@ -77,6 +77,10 @@ const (
 
 	// WarnInputRepaired: the input was structurally damaged and was read
 	// by a recovery path. Severity info if nothing is known to be lost.
+	// XML that breaks a rule of XML the scanner (xmlscan) reads past,
+	// keeping what is written (Stats.Malformed), is reported with it at
+	// severity warning, once per document (or once per part, for XML read
+	// for that part alone), with Malformed.Message as the message.
 	WarnInputRepaired = "input.repaired"
 
 	// WarnInputUnreadContent: the input holds content of a kind the
