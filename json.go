@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"reflect"
 	"slices"
@@ -120,7 +121,15 @@ type jsonWriter struct {
 	// until the stack runs out).
 	nest int
 	seen map[*Document]bool
+
+	// out, if set, is where JSONWriter passes the JSON on: b is written
+	// to it and emptied at the start of an element of an array once it
+	// holds jsonFlushAt bytes, so that what is held is about one element.
+	out io.Writer
 }
+
+// jsonFlushAt is how many bytes JSONWriter holds before it passes them on.
+const jsonFlushAt = 32 << 10
 
 // jsonCycleDepth is how deep among children the writer starts to look
 // for a cycle, as encoding/json does from a thousand levels of pointers.
@@ -225,10 +234,24 @@ func (w *jsonWriter) key(name string, first bool) {
 
 // item starts the element of an array at index i.
 func (w *jsonWriter) item(i int) {
+	if w.out != nil && len(w.b) >= jsonFlushAt {
+		w.flush()
+	}
 	if i > 0 {
 		w.b = append(w.b, ',')
 	}
 	w.newline()
+}
+
+// flush passes what b holds on to out, and empties b. After an error
+// nothing more is passed on.
+func (w *jsonWriter) flush() {
+	if w.err == nil && len(w.b) > 0 {
+		if _, err := w.out.Write(w.b); err != nil {
+			w.fail(err)
+		}
+	}
+	w.b = w.b[:0]
 }
 
 // str writes s as a JSON string. Bytes that are not UTF-8 become
@@ -489,25 +512,7 @@ func (w *jsonWriter) document(d *Document) {
 		w.seen[d] = true
 		defer delete(w.seen, d)
 	}
-	w.open('{')
-	w.key(`"schema_version":`, true)
-	w.str(d.SchemaVersion)
-	w.key(`"source":`, false)
-	w.source(&d.Source)
-	if !d.Metadata.zero() {
-		w.key(`"metadata":`, false)
-		w.metadata(&d.Metadata)
-	}
-	if len(d.Outline) > 0 {
-		w.key(`"outline":`, false)
-		w.open('[')
-		for i := range d.Outline {
-			w.item(i)
-			w.outlineItem(&d.Outline[i])
-		}
-		w.close(']', true)
-	}
-	w.key(`"parts":`, false)
+	w.documentHead(d)
 	if d.Parts == nil {
 		w.b = append(w.b, "null"...)
 	} else {
@@ -532,6 +537,31 @@ func (w *jsonWriter) document(d *Document) {
 		w.warnings(d.Warnings)
 	}
 	w.close('}', true)
+}
+
+// documentHead writes a document's fields up to its parts: everything
+// before the value of "parts". JSONWriter writes the rest a piece at a
+// time, as document does.
+func (w *jsonWriter) documentHead(d *Document) {
+	w.open('{')
+	w.key(`"schema_version":`, true)
+	w.str(d.SchemaVersion)
+	w.key(`"source":`, false)
+	w.source(&d.Source)
+	if !d.Metadata.zero() {
+		w.key(`"metadata":`, false)
+		w.metadata(&d.Metadata)
+	}
+	if len(d.Outline) > 0 {
+		w.key(`"outline":`, false)
+		w.open('[')
+		for i := range d.Outline {
+			w.item(i)
+			w.outlineItem(&d.Outline[i])
+		}
+		w.close(']', true)
+	}
+	w.key(`"parts":`, false)
 }
 
 func (w *jsonWriter) source(s *Source) {
@@ -717,20 +747,23 @@ func (w *jsonWriter) part(p *Part) {
 func (w *jsonWriter) warnings(ws []Warning) {
 	w.open('[')
 	for i := range ws {
-		x := &ws[i]
 		w.item(i)
-		w.open('{')
-		w.key(`"code":`, true)
-		w.str(x.Code)
-		w.key(`"severity":`, false)
-		w.severity(x.Severity)
-		if x.Message != "" {
-			w.key(`"message":`, false)
-			w.str(x.Message)
-		}
-		w.close('}', true)
+		w.warning(&ws[i])
 	}
 	w.close(']', len(ws) > 0)
+}
+
+func (w *jsonWriter) warning(x *Warning) {
+	w.open('{')
+	w.key(`"code":`, true)
+	w.str(x.Code)
+	w.key(`"severity":`, false)
+	w.severity(x.Severity)
+	if x.Message != "" {
+		w.key(`"message":`, false)
+		w.str(x.Message)
+	}
+	w.close('}', true)
 }
 
 func (w *jsonWriter) block(b *Block) {

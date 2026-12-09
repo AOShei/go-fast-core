@@ -16,7 +16,8 @@ func (o opaque) Write(p []byte) (int, error) { return o.w.Write(p) }
 
 // renderEverySink renders d through every kind of writer the renderer
 // treats differently and fails if they differ, or if Text and Markdown
-// differ from WriteText and WriteMarkdown with default options.
+// differ from WriteText and WriteMarkdown with default options, or if d
+// rendered a part at a time (Renderer) differs.
 func renderEverySink(t *testing.T, d *Document, opts *RenderOptions) {
 	t.Helper()
 	for _, md := range []bool{false, true} {
@@ -45,6 +46,7 @@ func renderEverySink(t *testing.T, d *Document, opts *RenderOptions) {
 			}
 		}
 	}
+	checkByParts(t, d, opts)
 }
 
 func TestEverySinkRendersTheSame(t *testing.T) {

@@ -97,26 +97,22 @@ func (d *Document) WriteText(w io.Writer, opts *RenderOptions) error {
 
 // Markdown renders a single part as Markdown with default options. Those
 // leave out stored data and running headers and footers, so a stored part
-// renders as "". To render one with other options, render a Document
-// holding it.
+// renders as "". To render one with other options, or parts one after
+// another as one document, write them with a Renderer.
 func (p *Part) Markdown() string { return p.render(true) }
 
 // Text renders a single part as plain text with default options, as
 // Markdown does.
 func (p *Part) Text() string { return p.render(false) }
 
+// render writes d as a Renderer opened on d writes it a part at a time.
 func (d *Document) render(w io.Writer, opts *RenderOptions, md bool) error {
 	r := newRenderer(w, md)
-	if opts != nil {
-		r.opts = *opts
+	r.open(d, opts)
+	for i := range d.Parts {
+		r.part(&d.Parts[i])
 	}
-	if o := d.Source.Origin; o != nil && o.Path != "" {
-		// A child written as a document of its own (Separate): the line
-		// that names it, as it would follow its parent's parts, with the
-		// parent it is in.
-		r.marker(childLabel(d, o.Path, o.Parent))
-	}
-	r.doc(d, "", 0)
+	r.children(d.Children)
 	return r.finish()
 }
 
@@ -124,7 +120,9 @@ func (d *Document) render(w io.Writer, opts *RenderOptions, md bool) error {
 // hand with a cycle in it; extractors' own depth limits are far lower.
 const maxRenderDepth = 64
 
-func (r *renderer) doc(d *Document, path string, depth int) {
+// doc writes the parts and the children of a document among children, at
+// path ("2.") and depth.
+func (r *Renderer) doc(d *Document, path string, depth int) {
 	for i := range d.Parts {
 		r.part(&d.Parts[i])
 	}
@@ -142,7 +140,7 @@ func (r *renderer) doc(d *Document, path string, depth int) {
 }
 
 // marker writes a line that says where the following text comes from.
-func (r *renderer) marker(label string) {
+func (r *Renderer) marker(label string) {
 	r.flushHeld()
 	if r.any {
 		r.w.WriteString("\n\n")
@@ -164,30 +162,50 @@ func (p *Part) render(md bool) string {
 	return sb.String()
 }
 
-// sink is what the renderer writes to.
+// sink is what the Renderer writes to.
 type sink interface {
 	io.Writer
 	io.StringWriter
 	io.ByteWriter
 }
 
-// newRenderer returns a renderer that writes to w. A strings.Builder or a
+// newRenderer returns a Renderer that writes to w. A strings.Builder or a
 // bytes.Buffer is written to directly, since a buffer in front of it would
 // only copy the text once more; any other writer through a bufio.Writer.
-func newRenderer(w io.Writer, md bool) renderer {
+// It has the default options and no document opened (open).
+func newRenderer(w io.Writer, md bool) Renderer {
 	switch s := w.(type) {
 	case *strings.Builder:
-		return renderer{w: s, md: md}
+		return Renderer{w: s, md: md}
 	case *bytes.Buffer:
-		return renderer{w: s, md: md}
+		return Renderer{w: s, md: md}
 	}
 	bw := bufio.NewWriter(w)
-	return renderer{w: bw, buf: bw, md: md}
+	return Renderer{w: bw, buf: bw, md: md}
 }
 
-// renderer writes blocks without a trailing newline; the separator that
+// Renderer renders a document as Markdown or plain text a part at a time,
+// as WriteMarkdown and WriteText render it whole. NewMarkdownRenderer and
+// NewTextRenderer open it on a writer, with the options and the fields of
+// the document before its parts (the zero Renderer is not ready for use);
+// WritePart writes each part, WriteChildren the document's children and
+// Close ends it. WriteMarkdown and WriteText are built on it, so the
+// bytes are the same whether the parts are given one at a time or in a
+// Document.
+//
+// What is carried from one part to the next is carried as in a Document:
+// footnotes that follow a block, held back so that a block continued past
+// them (on the next page) is joined to it before they are written; the
+// kind of the block written last and the columns of the table written
+// last, against which a continued block of the next part is joined. A
+// Renderer keeps no reference to a part once WritePart returns, but
+// through the footnotes it holds back: it copies their blocks, which
+// share their text, spans, table and attributes with the part's, and
+// those must not be changed before Close.
+//
+// A Renderer writes blocks without a trailing newline; the separator that
 // belongs between two blocks is chosen when the second one is written.
-type renderer struct {
+type Renderer struct {
 	w    sink
 	buf  *bufio.Writer // the buffer in front of the writer, if any
 	opts RenderOptions
@@ -208,15 +226,68 @@ type renderer struct {
 	inStored bool
 	// cur is the part whose blocks are being written (LocMarkers).
 	cur *Part
+
+	// label is the line that names the document opened, a child written
+	// as a document of its own, until it is written: before the first
+	// thing written after it.
+	label string
+	// nchildren counts the children written by WriteChildren, which are
+	// numbered on from those before them.
+	nchildren int
+	state     writerState
+}
+
+// open sets the options, and the line that names d first where d is a
+// child written as a document of its own (Separate): as it would follow
+// its parent's parts, with the parent it is in.
+func (r *Renderer) open(d *Document, opts *RenderOptions) {
+	if opts != nil {
+		r.opts = *opts
+	}
+	if d == nil {
+		return
+	}
+	if o := d.Source.Origin; o != nil && o.Path != "" {
+		r.label = childLabel(d, o.Path, o.Parent)
+	}
+}
+
+// begin writes the line that names the document, if it is due.
+func (r *Renderer) begin() {
+	if r.label != "" {
+		label := r.label
+		r.label = ""
+		r.marker(label)
+	}
+}
+
+// children writes the children of the document opened, numbered on from
+// those written before them.
+func (r *Renderer) children(cs []*Document) {
+	r.begin()
+	if !r.opts.Children {
+		r.nchildren += len(cs)
+		return
+	}
+	for _, c := range cs {
+		r.nchildren++
+		if c == nil {
+			continue
+		}
+		n := strconv.Itoa(r.nchildren)
+		r.marker(childLabel(c, n, ""))
+		r.doc(c, n+".", 1)
+	}
 }
 
 // storedWanted reports whether the options include stored data of the
 // given kind ("" for a block of the stored part that names none).
-func (r *renderer) storedWanted(kind string) bool {
+func (r *Renderer) storedWanted(kind string) bool {
 	return r.opts.Stored || kind != "" && slices.Contains(r.opts.StoredKinds, kind)
 }
 
-func (r *renderer) finish() error {
+func (r *Renderer) finish() error {
+	r.begin()
 	r.flushHeld()
 	if r.any {
 		r.w.WriteByte('\n')
@@ -269,7 +340,8 @@ func (p *Part) sizeHint(md bool) int {
 	return n
 }
 
-func (r *renderer) part(p *Part) {
+func (r *Renderer) part(p *Part) {
+	r.begin()
 	if p.Display&r.opts.ExcludeDisplay != 0 {
 		return
 	}
@@ -293,9 +365,12 @@ func (r *renderer) part(p *Part) {
 	for i := range p.Blocks {
 		r.block(&p.Blocks[i])
 	}
+	// Nothing refers to the part once its blocks are written: footnotes
+	// held back have their own copy (block).
+	r.cur = nil
 }
 
-func (r *renderer) skip(b *Block) bool {
+func (r *Renderer) skip(b *Block) bool {
 	switch {
 	case (b.Attrs[AttrStored] != "" || r.inStored) && !r.storedWanted(b.Attrs[AttrStored]):
 		return true
@@ -335,7 +410,7 @@ func joinable(k Kind) bool {
 // the two pieces, such as a footer included by Furniture, keeps them
 // apart. Blocks left out (furniture, stored data, excluded content) are
 // not written, so they stand between nothing.
-func (r *renderer) block(b *Block) {
+func (r *Renderer) block(b *Block) {
 	orig := b
 	r.linked = ""
 	if r.md && b.Kind != KindCode && b.Kind != KindFormula && b.Kind != KindImage && b.Kind != KindThematicBreak {
@@ -360,8 +435,12 @@ func (r *renderer) block(b *Block) {
 	}
 	if b.Kind == KindFootnote && !r.flushing && (len(r.held) > 0 || r.prev != KindInvalid && r.prev != KindFootnote) {
 		// Held as the document gives it: written later through block
-		// again, which takes the same steps to the same block.
-		r.held = append(r.held, heldBlock{orig, r.cur})
+		// again, which takes the same steps to the same block. Its part
+		// is copied without its blocks, so that the part, which
+		// WritePart's caller may let go, need not be kept.
+		h := heldBlock{b: *orig, part: *r.cur}
+		h.part.Blocks, h.part.Warnings = nil, nil
+		r.held = append(r.held, h)
 		return
 	}
 	// A continued table is run on to the one before it if it has the
@@ -397,14 +476,15 @@ func (r *renderer) block(b *Block) {
 	}
 }
 
-// heldBlock is a footnote held back, and the part it stands in.
+// heldBlock is a footnote held back, and the part it stands in, without
+// its blocks.
 type heldBlock struct {
-	b    *Block
-	part *Part
+	b    Block
+	part Part
 }
 
 // flushHeld writes the footnotes held back, in order.
-func (r *renderer) flushHeld() {
+func (r *Renderer) flushHeld() {
 	if len(r.held) == 0 {
 		return
 	}
@@ -412,9 +492,10 @@ func (r *renderer) flushHeld() {
 	// Each footnote passed the checks of block where it stood; the stored
 	// part may have begun since, which must not leave it out.
 	r.held, r.inStored, r.flushing = nil, false, true
-	for _, h := range held {
-		r.cur = h.part // its place is in the part it stood in
-		r.block(h.b)
+	for i := range held {
+		h := &held[i]
+		r.cur = &h.part // its place is in the part it stood in
+		r.block(&h.b)
 	}
 	r.cur = cur
 	r.inStored, r.flushing = inStored, false
@@ -422,7 +503,7 @@ func (r *renderer) flushHeld() {
 	r.held = held[:0]
 }
 
-func (r *renderer) markdown(b *Block, joined bool) {
+func (r *Renderer) markdown(b *Block, joined bool) {
 	w := r.w
 	if r.linked != "" {
 		// Its text with its links written as links.
@@ -550,7 +631,7 @@ func withMarker(b *Block, joined bool) string {
 
 // lines writes text with first before its first line and rest before
 // every following line, escaping each line's leading Markdown marker.
-func (r *renderer) lines(text, first, rest string) {
+func (r *Renderer) lines(text, first, rest string) {
 	prefix := first
 	for i, line := range strings.Split(text, "\n") {
 		if i > 0 {
@@ -603,7 +684,7 @@ func escapeLine(line string) string {
 	return s
 }
 
-func (r *renderer) markdownTable(t *Table, joined bool) {
+func (r *Renderer) markdownTable(t *Table, joined bool) {
 	w := r.w
 	cols := len(t.Rows[0])
 	var links map[[2]int]string
@@ -674,7 +755,7 @@ func markdownCell(s string) string {
 	return markdownCellEscaper.Replace(s)
 }
 
-func (r *renderer) plain(b *Block, joined bool) {
+func (r *Renderer) plain(b *Block, joined bool) {
 	w := r.w
 	switch b.Kind {
 	case KindHeading:

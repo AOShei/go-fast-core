@@ -438,6 +438,68 @@ if note := doc.Remarks(); note != "" && !quiet {
 }
 ```
 
+### Reading a document a part at a time
+
+A library whose documents can be large offers, beside `Extract`, a `File`: a file opened once whose parts are read when they are asked for, so that a caller that handles a part and lets it go holds about one part at a time, however large the file. go-fast-ooxml and go-fast-msbin offer it with the same methods; go-fast-pdf (PDF, XPS and OpenXPS) with fewer, as below. go-fast-odf, go-fast-rtf, go-fast-html, go-fast-email and go-fast-xml offer none: they read a document whole.
+
+| Method (go-fast-ooxml, go-fast-msbin) | What it gives |
+|---|---|
+| `Open(path, opts)`, `OpenBytes(data, opts)`, `OpenReaderAt(r, size, opts)` | the `*File`: functions with default settings, and methods of the library's `Extractor`. Opening identifies the file and reads its properties and what its parts share; the errors are those of `Extract` |
+| `Close()` | closes the file if `Open` opened it; the `File` is not used after it |
+| `Format()`, `Source()`, `Metadata()` | as in the document, known once the file is open |
+| `NumParts()` | the number of parts, the stored part included |
+| `Sheets()` | a workbook's sheets (number, name, hidden), without reading them; empty for other formats |
+| `Parts(ctx)` | an `iter.Seq2[Part, error]` over the parts `Options.Parts` selects, in order, each read when the loop reaches it (a few ahead with more than one worker) and the caller's to keep or let go |
+| `Part(ctx, n)` | the part numbered `n`, from 1, whether or not `Options.Parts` selects it |
+| `Document(ctx)` | the document `Extract` returns |
+| `Warnings()` | the document's own warnings, as in `Document.Warnings` |
+| `Children(ctx)` | the embedded documents, as in `Document.Children`, through `Options.Child` |
+
+What a caller can rely on:
+
+- **The parts are the document's.** Each is the part `Document` gives, complete: its warnings are on it and `Part.Finish` has been called. The bytes of a picture that several parts show (`ImagesData`) come with the first of them.
+- **The stored part comes last, and only with the whole document**: `Parts` gives it after the others when `Options.Parts` is the zero value, and not for a range.
+- **What concerns the document as a whole is complete only once the parts are read.** `Warnings` gives those known when the file was opened and those that the parts read so far give rise to. `Children` gives the embedded files, with what the parts read so far left of `Limits.MaxTextBytes`; which files they are depends on the parts read (go-fast-ooxml gives those embedded in the parts read so far), and what it finds adds to `Warnings`. A program that writes a document a part at a time reads every part, then `Children`, then `Warnings`, and writes them in that order (`PartWriter`, below).
+- **Errors.** `Parts` yields an error, with an empty part, and stops: when no part is selected (`ErrNoPartsSelected`), when the context ends, or when the file can no longer be read. A part that is damaged or cut short by a limit is no error: it comes with a warning that says so.
+- **Concurrency.** A `File` is safe for concurrent use. A limit of `Options.Limits` counts over one pass (one call of `Document`, `Part` or `Children`, one run through `Parts`); passes made at the same time share it.
+
+go-fast-ooxml adds `Outline()` (a presentation's sections, known once the file is open) and `Rows(ctx, n, band)`, a sheet read a band of rows at a time, for a sheet too long to hold.
+
+go-fast-pdf's `File` has `Open`, `OpenBytes`, `OpenReaderAt`, `Close`, `Format`, `Metadata`, `Outline`, `Warnings`, `Parts` and `Document`, with these differences:
+
+- `NumPages()` in place of `NumParts()`: the pages of the file, whatever range is selected; the stored part is not counted.
+- No `Source`, `Sheets`, `Part(n)` or `Children`. A page by its number is `Page(n).Part()`, and that part is read by itself: compared with no other page (no running headers or footers but those it declares, no paragraph continued from the page before, headings by the type of that page alone), with image data on the first block that shows it on that page, and the limits applied to the page alone. The attached files come only with `Document`.
+- `Parts` gives the parts that `Document` gives, each page compared with those around it before it is handed out, and the stored part last, as above. A part is never an error: a page that cannot be read is a part with `part.failed`. The error comes once, after the parts, when the context ended or a limit was reached (`ErrLimitExceeded`), where go-fast-ooxml and go-fast-msbin put `limit.exceeded` on the part that was cut.
+- `Close` may be called twice; the parts handed out stay valid, and the methods then return `ErrClosed`.
+
+### Writing a document a part at a time
+
+`PartWriter` writes a document as a `File`'s parts come, so that what is held is about one part and never the whole document. `NewMarkdownRenderer` and `NewTextRenderer` give a `Renderer`, which writes what `WriteMarkdown` and `WriteText` write; `NewJSONWriter` a `JSONWriter`, which writes what `AppendJSON` writes. Each is opened on an `io.Writer` with the document's fields that come before its parts:
+
+```go
+head := &gofastcore.Document{SchemaVersion: gofastcore.SchemaVersion,
+	Source: f.Source(), Metadata: f.Metadata(), Outline: f.Outline()}
+pw := gofastcore.NewMarkdownRenderer(w, head, renderOpts) // or NewTextRenderer, or NewJSONWriter(w, head, jsonOpts)
+for part, err := range f.Parts(ctx) {
+	if err != nil {
+		return err // nothing written if it is the first
+	}
+	if err := pw.WritePart(&part); err != nil {
+		return err
+	}
+}
+children, err := f.Children(ctx)
+...
+pw.WriteChildren(children)
+pw.WriteWarnings(f.Warnings())
+return pw.Close()
+```
+
+- **The bytes are those of the whole document.** `WriteMarkdown` and `WriteText` are built on `Renderer`, so a document gives the same bytes whether its parts are written one at a time or together. What one part leaves to the next is carried as it is within a `Document`: footnotes held back, to be written after a block that continues the one before them; the kind of the last block written and the columns of the last table, which decide whether a continued block of the next part is run on to it; the numbers of the children, which go on from one `WriteChildren` to the next. A `JSONWriter` writes the bytes `AppendJSON` writes, followed by a newline, as a `json.Encoder` ends a value; a document written with no part has `"parts": []`, never `null`. The tests write documents both ways and compare the bytes: documents that carry something from one part to the next, under every combination of the render options and in each JSON form the JSON tests use (`TestPartWriterEveryOption`), and the documents of `TestEverySinkRendersTheSame`, `TestJSONMatchesEncodingJSON`, `TestJSONEdgeCases` and the two fuzz targets.
+- **The calls follow the document's fields**: `WritePart` for each part, then `WriteChildren` and `WriteWarnings` (each any number of times), then `Close`. A call out of that order, or after `Close`, is an error and writes nothing. Of the head, a `Renderer` takes `Source` only (a child written as a document of its own, `Separate`, begins with the line that names it); a `JSONWriter` takes the fields before the parts. A `Renderer`'s `WriteWarnings` writes nothing: Markdown and text have no warnings.
+- **Nothing is written before the first call**, so a program that fails to read the first part leaves its output as it was. What a call gives is passed on to the writer before it returns, but for the footnotes a `Renderer` holds back; an error once something is written leaves the output cut short. A `JSONWriter` passes its JSON on at the start of any element of a list once 32 KiB are waiting: it holds about one block, row or cell beyond that.
+- **Nothing of a part is kept** once `WritePart` returns, but the footnotes a `Renderer` holds back: it copies their blocks, which share their text, spans and table with the part, and those must not be changed before `Close`.
+
 ### Decompression
 
 Package `inflate` (`github.com/go-fast-docs/go-fast-core/inflate`) decompresses deflate streams held in memory, about twice as fast as the standard library: on the deflated members of 3,783 ODT, ODS and ODP files, 3,770 MB/s against `compress/flate`'s 1,740. It came from go-fast-pdf, where it was written and measured. It uses the standard library only.
@@ -609,5 +671,5 @@ go-fast-ooxml reads the macro and template variants of docx, xlsx and pptx, bina
 
 ## Deferred
 
-- **Streaming.** No shared `Sink` yet (schema 0.4), but nothing prevents one: parts are self-contained, carry their own warnings, and need not be numbered contiguously. One conflict must be settled before a sink is designed. Some inferred structure needs the whole document (PDF heading levels need the document-wide body font size; header/footer tagging compares pages), so a streaming extractor either offers only page-local inference or runs a statistics pass first. That decides whether a sink receives final parts or provisional ones. When it is added, it should come with a serialized form (one header line, one line per part, one trailer line) for the CLI and non-Go consumers.
+- **Streaming.** A document is read a part at a time through a library's `File` ([Reading a document a part at a time](#reading-a-document-a-part-at-a-time)) and written a part at a time through a `PartWriter` ([Writing a document a part at a time](#writing-a-document-a-part-at-a-time)). The parts a `File` gives are final, the same as those of the whole document: go-fast-pdf compares each page with those around it before it hands it out. There is no shared interface for the reading side (a `Sink` or a `File` in core): the libraries' `File`s differ as that section says. The JSON a `JSONWriter` writes is the document's own; a serialized form with one header line, one line per part and one trailer line, for non-Go consumers, is not defined.
 - **Numeric confidence.** Only if measurements from the PDF layout work show that a score would be meaningful.
