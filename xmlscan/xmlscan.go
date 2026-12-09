@@ -247,7 +247,8 @@ const (
 type Stats struct {
 	// Repairs counts the places where damaged markup was read leniently,
 	// and references kept as written (an unknown entity, a character
-	// reference without its semicolon).
+	// reference without its semicolon, a "&" that starts none). Malformed
+	// counts those references too.
 	Repairs int
 	// Flattened counts elements nested deeper than Options.MaxDepth.
 	Flattened int
@@ -282,6 +283,12 @@ type Stats struct {
 	// A name is counted once: an element's at its Start token, not again
 	// at its End.
 	InvalidUTF8 int
+	// Malformed counts, by Rule, the places where the input breaks a
+	// rule of XML that the scanner reads past, keeping what is written,
+	// with or without Options.Recover. Malformed.Message words them for
+	// the input.repaired warning. Reading such input is not changed by
+	// counting it.
+	Malformed Malformed
 }
 
 // attr is an attribute of the current start tag, by its offsets in
@@ -385,9 +392,15 @@ type Scanner struct {
 	spans      bool // Options.Spans
 	decoded    bool
 	baseOffset int64
-	converted  bool // the input is converted to UTF-8 on the way in
-	started    bool // the root element has begun
-	doctyped   bool // a document type declaration has been passed over
+	converted  bool      // the input is converted to UTF-8 on the way in
+	started    bool      // the root element has begun
+	doctyped   bool      // a document type declaration has been passed over, or read
+	ended      bool      // the scan reached the end of its input, and counted an input with no element
+	outside    bool      // the run of text being read is outside the root element, and counted
+	cdataOut   bool      // the Text token is of a CDATA section outside the root element, counted at its start
+	dashes     bool      // the comment being read holds "--"
+	startAt    int64     // the offset of the input's first character, after a byte order mark
+	tagc       tagCounts // what the start tag being read breaks (malformed.go)
 	//lint:ignore U1000 read and written with the xmlscanpoison tag (poison.go)
 	poisoned int // with the xmlscanpoison tag: the window is overwritten up to here
 
@@ -549,6 +562,7 @@ func (s *Scanner) Reset(r io.Reader, opts *Options) {
 	if !s.decoded {
 		s.sniff()
 	}
+	s.startAt = s.here()
 }
 
 // ResetBytes makes the scanner read from data, keeping its buffers.
@@ -562,11 +576,13 @@ func (s *Scanner) ResetBytes(data []byte, opts *Options) {
 	if !s.decoded {
 		s.sniff()
 	}
+	s.startAt = s.here()
 }
 
 func (s *Scanner) reset(opts *Options) {
 	s.pos, s.end, s.eof, s.err, s.late, s.mode = 0, 0, false, nil, nil, modeNormal
 	s.kind, s.pendingEnd, s.converted, s.started, s.doctyped = EOF, false, false, false, false
+	s.ended, s.outside, s.cdataOut, s.dashes, s.tagc = false, false, false, false, tagCounts{}
 	s.Stats = Stats{}
 	// No view of the stream read before is left for the first tokens
 	// to show.
@@ -894,6 +910,12 @@ func (s *Scanner) Next() Kind {
 				s.tokStart, s.tokEnd = s.here(), s.here()
 				return End
 			}
+			if !s.ended {
+				s.ended = true
+				if !s.started {
+					s.Stats.Malformed[RuleNoRoot]++
+				}
+			}
 			s.kind = EOF
 			return EOF
 		}
@@ -912,7 +934,10 @@ func (s *Scanner) Next() Kind {
 		switch status {
 		case emitted:
 			if s.kind >= Text && !s.ascii {
-				s.text = s.validText(s.text)
+				s.text = s.validText(s.text, s.kind == Text)
+			}
+			if len(s.stack) == 0 && s.kind == Text {
+				s.textOutside(s.text)
 			}
 			return s.kind
 		case failed:
@@ -929,7 +954,7 @@ func (s *Scanner) Next() Kind {
 					if !s.repair("unexpected end of input") {
 						return EOF
 					}
-					s.text = s.validText(s.decodeLiteral(s.buf[s.pos:s.end]))
+					s.text = s.validText(s.decodeLiteral(s.buf[s.pos:s.end]), true)
 					s.tokStart = s.here()
 					s.pos = s.end
 					s.tokEnd = s.hereEnd()
@@ -1127,6 +1152,9 @@ func (s *Scanner) entityRef(raw []byte, start int64) (scanStatus, bool) {
 	if !ok || predefined(name) != 0 {
 		return 0, false
 	}
+	if len(s.stack) == 0 {
+		s.textOutside(raw[:n])
+	}
 	repl, how := s.resolve(name)
 	if how != Expand {
 		s.text = raw[:n]
@@ -1318,6 +1346,7 @@ func (s *Scanner) comment() scanStatus {
 	if !ok {
 		return needMore
 	}
+	s.commentFlaws(s.buf[s.pos:s.end], n, final)
 	s.text = s.normalizeLines(s.buf[s.pos : s.pos+n])
 	s.pos += used
 	if final {
@@ -1349,6 +1378,7 @@ func (s *Scanner) cdata() scanStatus {
 	if n == 0 {
 		return skipped
 	}
+	s.cdataOut = len(s.stack) == 0 // counted at its start (markup)
 	s.tokStart, s.tokEnd = start, s.hereEnd()
 	s.kind = Text
 	return emitted
@@ -1359,6 +1389,7 @@ func (s *Scanner) cdata() scanStatus {
 func (s *Scanner) skipComment() scanStatus {
 	b := s.buf[s.pos:s.end]
 	if i := bytes.Index(b, []byte("-->")); i >= 0 {
+		s.commentFlaws(b, i, true)
 		s.pos += i + 3
 		s.mode = modeNormal
 		return skipped
@@ -1367,11 +1398,13 @@ func (s *Scanner) skipComment() scanStatus {
 		if !s.repair("comment is not terminated") {
 			return failed
 		}
+		s.commentFlaws(b, len(b), true)
 		s.pos, s.mode = s.end, modeNormal
 		return skipped
 	}
 	// Keep the last two bytes: they may be the start of the terminator.
 	if len(b) > 2 {
+		s.commentFlaws(b, len(b)-2, false)
 		s.pos = s.end - 2
 	}
 	return needMore
@@ -1410,6 +1443,7 @@ func (s *Scanner) stray() scanStatus {
 // markup scans a construct that starts with '<'.
 func (s *Scanner) markup() scanStatus {
 	b := s.buf[s.pos:s.end]
+	s.outside = false // markup ends a run of text
 	if len(b) < 2 {
 		if s.eof {
 			return s.stray()
@@ -1454,11 +1488,17 @@ func (s *Scanner) markup() scanStatus {
 	case c == '!':
 		switch {
 		case bytes.HasPrefix(b, commentOpen):
+			s.dashes = false
 			s.constructStart = s.here()
 			s.pos += len(commentOpen)
 			s.mode = modeComment
 			return skipped
 		case bytes.HasPrefix(b, cdataOpen):
+			if len(s.stack) == 0 {
+				// Counted here, an empty section too, its text not
+				// again (cdata).
+				s.Stats.Malformed[RuleTextOutside]++
+			}
 			s.constructStart = s.here()
 			s.pos += len(cdataOpen)
 			s.mode = modeCDATA
@@ -1482,6 +1522,10 @@ func (s *Scanner) markup() scanStatus {
 			if repaired {
 				s.Stats.Repairs++
 			}
+			if s.started || s.doctyped || !bytes.HasPrefix(b, doctypeOpen) {
+				s.Stats.Malformed[RuleDoctype]++
+			}
+			s.doctyped = true
 			s.tokStart = s.here()
 			s.text = bytes.TrimSuffix(b[len(doctypeOpen):n], []byte(">"))
 			s.pos += n
@@ -1523,6 +1567,9 @@ func (s *Scanner) doctype(b []byte) scanStatus {
 			s.syntax("unterminated document type declaration")
 			return failed
 		case c == '>':
+			if !bytes.HasPrefix(b, doctypeOpen) {
+				s.Stats.Malformed[RuleDoctype]++
+			}
 			s.doctyped = true
 			s.pos += i + 1
 			return skipped
@@ -1618,11 +1665,12 @@ func (s *Scanner) pi(b []byte) scanStatus {
 		return needMore
 	}
 	i += 2
+	body := b[2:i]
+	s.piFlaws(body)
 	if !s.tokens {
 		s.pos += i + 2
 		return skipped
 	}
-	body := b[2:i]
 	t := 0
 	for t < len(body) && !isSpace(body[t]) {
 		t++
@@ -1677,6 +1725,9 @@ func (s *Scanner) endTag(b []byte) scanStatus {
 			name = name[:j]
 			break
 		}
+	}
+	if 2+len(name) < i {
+		s.endTagFlaws(b[2+len(name) : i])
 	}
 	if s.over > 0 {
 		// Inside elements read as part of their ancestor.
@@ -1782,22 +1833,26 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		b = b[:maxTag]
 	}
 	i, colon := 1, -1
-	s.namesHigh = false
+	s.namesHigh, s.tagc.live = false, false
 	for ; i < len(b); i++ {
-		if c := b[i]; nameEnds[c] {
-			if c != ':' {
-				if c < 0x80 {
-					break
-				}
-				s.namesHigh = true // to be checked for UTF-8
-				continue
+		if k := tagNameClass[b[i]]; k != nameChar {
+			if k == nameEnd {
+				break
 			}
-			if colon < 0 {
-				colon = i - 1
+			switch k {
+			case nameColon:
+				if colon < 0 {
+					colon = i - 1
+				}
+			case nameHigh:
+				s.namesHigh = true // to be checked for UTF-8
+			default:
+				s.badElem()
 			}
 		}
 	}
 	if i == len(b) {
+		s.untag() // the tag is read again from its start
 		return needMore
 	}
 	name := b[1:i]
@@ -1820,15 +1875,27 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 			i, selfClose, declares, st = s.attrsStrict(b, i)
 		}
 		if st != emitted {
+			if st == needMore {
+				s.untag() // the tag is read again from its start
+			}
 			return st
 		}
 	}
-	if len(s.stack) >= s.maxDepth || s.over > 0 {
+	// One test for the root element and for one too deep: len(s.stack)-1
+	// is below MaxDepth-1 for neither.
+	if uint(len(s.stack)-1) >= uint(s.maxDepth-1) || s.over > 0 {
+		if len(s.stack) == 0 && s.over == 0 {
+			s.root()
+			goto push
+		}
 		if !s.recover && !s.flatten {
 			s.fail(fmt.Errorf("%w (limit %d) at byte %d", ErrDepth, s.maxDepth, s.here()))
 			return failed
 		}
 		// Too deep: read as part of the ancestor.
+		if s.namesHigh {
+			s.highNames(b, name)
+		}
 		s.Stats.Flattened++
 		if !selfClose {
 			s.over++
@@ -1837,6 +1904,7 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		s.attrs = s.attrs[:0]
 		return skipped
 	}
+push:
 	s.tag = b[:i]
 	s.push(name, colon, declares)
 	if s.bind == bindUndeclared && !s.recover && !s.skipping {
@@ -2000,16 +2068,19 @@ func (s *Scanner) attrsStrict(b []byte, i int) (int, bool, bool, scanStatus) {
 		// An attribute: name, '=', quoted value.
 		start, acolon := i, -1
 		for ; i < len(b); i++ {
-			if c := b[i]; attrNameEnds[c] {
-				if c != ':' {
-					if c < 0x80 {
-						break
-					}
-					s.namesHigh = true // to be checked for UTF-8
-					continue
+			if k := attrNameClass[b[i]]; k != nameChar {
+				if k == nameEnd {
+					break
 				}
-				if acolon < 0 {
-					acolon = i - start
+				switch k {
+				case nameColon:
+					if acolon < 0 {
+						acolon = i - start
+					}
+				case nameHigh:
+					s.namesHigh = true // to be checked for UTF-8
+				default:
+					s.badAttrName(start)
 				}
 			}
 		}
@@ -2056,12 +2127,19 @@ func (s *Scanner) attrsStrict(b []byte, i int) (int, bool, bool, scanStatus) {
 		if len(s.attrs) >= s.maxAttrs {
 			s.Stats.AttrsCut++
 		} else {
-			if b[start] == 'x' && nameEnd-start >= 5 {
-				declares = true
+			if f := attrFirst[b[start]]; f != 0 {
+				if f == firstX {
+					declares = declares || nameEnd-start >= 5
+				} else {
+					s.badAttrName(start)
+				}
 			}
 			s.attrs = append(s.attrs, attr{int32(start), int32(nameEnd), int32(acolon), int32(i), int32(i + n)})
 		}
 		i += n + 1
+		if i < len(b) && notAfterValue[b[i]] {
+			s.attrSpace()
+		}
 	}
 }
 
@@ -2073,6 +2151,7 @@ func (s *Scanner) attrsStrict(b []byte, i int) (int, bool, bool, scanStatus) {
 func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 	selfClose, declares := false, false
 	repairs, cut := 0, 0
+	prevEnd := -1 // where the last quoted value ended
 	for {
 		for i < len(b) && isSpace(b[i]) {
 			i++
@@ -2106,16 +2185,17 @@ func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 		// An attribute: name, '=', quoted value.
 		start, acolon := i, -1
 		for ; i < len(b); i++ {
-			if c := b[i]; attrNameEnds[c] {
-				if c != ':' {
-					if c < 0x80 {
-						break
-					}
-					s.namesHigh = true // to be checked for UTF-8
-					continue
+			if k := attrNameClass[b[i]]; k != nameChar {
+				if k == nameEnd {
+					break
 				}
-				if acolon < 0 {
-					acolon = i - start
+				switch k {
+				case nameColon:
+					if acolon < 0 {
+						acolon = i - start
+					}
+				case nameHigh:
+					s.namesHigh = true // to be checked for UTF-8
 				}
 			}
 		}
@@ -2193,6 +2273,16 @@ func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 			repairs++
 			continue
 		}
+		if start == prevEnd {
+			s.attrSpace()
+		}
+		if asciiBad(b[start:nameEnd]) {
+			s.badAttrName(start)
+		}
+
+		if b[ve] == '"' || b[ve] == '\'' {
+			prevEnd = ve + 1
+		}
 		if len(s.attrs) >= s.maxAttrs {
 			cut++
 			continue
@@ -2215,9 +2305,9 @@ var xmlnsPrefix = []byte("xmlns")
 // declares says an attribute name starts with "x" and is long enough to
 // be "xmlns", the only way the tag can hold a namespace declaration.
 func (s *Scanner) push(name []byte, colon int, declares bool) {
-	s.started = true
 	full, fcolon := name, colon
 	if s.namesHigh {
+		s.highNames(s.tag, name)
 		full, fcolon = s.fixNames(name, colon)
 	}
 	kept, long := full, false
@@ -2649,9 +2739,14 @@ func (s *Scanner) attrValue(i int) []byte {
 // decodeValue returns the decoded form of a raw attribute value, cut to
 // the bounds and counted when it passes them.
 func (s *Scanner) decodeValue(raw []byte) []byte {
+	if bytes.IndexByte(raw, '<') >= 0 {
+		s.Stats.Malformed[RuleLessThanInValue]++
+	}
 	if bytes.IndexByte(raw, '&') < 0 && !hasAttrSpace(raw) {
-		// Nothing to decode: bytes beyond ASCII, which must be UTF-8.
+		// Nothing to decode: bytes beyond ASCII, which must be UTF-8,
+		// or '<'.
 		v := raw
+		s.nonchars(v)
 		if !charset.ValidUTF8(v) {
 			start := len(s.attrBuf)
 			s.attrBuf = s.appendValid(s.attrBuf, v)
@@ -2668,6 +2763,7 @@ func (s *Scanner) decodeValue(raw []byte) []byte {
 	s.valueEnd, s.valueFull = start+room, false
 	s.attrBuf = s.decodeAttr(s.attrBuf, raw)
 	v := s.attrBuf[start:]
+	s.nonchars(v)
 	if !charset.ValidUTF8(v) {
 		s.fixValue = s.appendValid(s.fixValue[:0], v)
 		s.attrBuf = append(s.attrBuf[:start], s.fixValue...)
@@ -2685,26 +2781,36 @@ func (s *Scanner) decodeValue(raw []byte) []byte {
 }
 
 // needsAttrDecode reports whether a value holds '&', a byte below 0x0E
-// (tab, line feed and carriage return become spaces) or a byte beyond
-// ASCII (UTF-8, to be checked), looking at eight bytes at a time. A value
-// of printable ASCII is used as it stands.
+// (tab, line feed and carriage return become spaces), '<' (which a value
+// may not hold: decodeValue counts it) or a byte beyond ASCII (UTF-8, to
+// be checked), looking at eight bytes at a time. A value of printable
+// ASCII other than '<' is used as it stands.
 func needsAttrDecode(v []byte) bool {
 	const ones, highs = 0x0101010101010101, 0x8080808080808080
 	for len(v) >= 8 {
 		x := binary.LittleEndian.Uint64(v)
 		y := x ^ (0x26 * ones) // '&' becomes zero
-		if ((y-ones)&^y|(x-0x0E*ones)&^x|x)&highs != 0 {
+		z := x ^ (0x3C * ones) // '<' becomes zero
+		if ((y-ones)&^y|(z-ones)&^z|(x-0x0E*ones)&^x|x)&highs != 0 {
 			break
 		}
 		v = v[8:]
 	}
 	for _, c := range v {
-		if c == '&' || c == '\t' || c == '\n' || c == '\r' || c >= 0x80 {
+		if attrStops[c] {
 			return true
 		}
 	}
 	return false
 }
+
+// attrStops marks the bytes of a value that needsAttrDecode looks for.
+var attrStops = func() (t [256]bool) {
+	for c := range 256 {
+		t[c] = c == '&' || c == '<' || c == '\t' || c == '\n' || c == '\r' || c >= 0x80
+	}
+	return
+}()
 
 // hasAttrSpace reports whether a value holds a tab, a line feed or a
 // carriage return, which become spaces.
@@ -2718,10 +2824,17 @@ func hasAttrSpace(v []byte) bool {
 }
 
 // validText returns t, or, when t is not valid UTF-8, a copy in which
-// each byte that is not part of a character is U+FFFD.
-func (s *Scanner) validText(t []byte) []byte {
-	if charset.ValidUTF8(t) {
+// each byte that is not part of a character is U+FFFD. For text (count),
+// U+FFFE and U+FFFF are counted.
+func (s *Scanner) validText(t []byte, count bool) []byte {
+	if valid, bad := validChars(t); valid {
+		if count {
+			s.Stats.Malformed[RuleNonCharacter] += bad
+		}
 		return t
+	}
+	if count {
+		s.nonchars(t)
 	}
 	s.fixed = s.appendValid(s.fixed[:0], t)
 	return s.fixed
@@ -2973,6 +3086,7 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 		}
 		if i == first || i == len(raw) || raw[i] != ';' {
 			s.Stats.Repairs++
+			s.Stats.Malformed[RuleCharRef]++
 			return append(buf, '&'), 1, false
 		}
 		if r == 0 || r > utf8.MaxRune || (r >= 0xD800 && r <= 0xDFFF) {
@@ -2988,6 +3102,7 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 	name, n, ok := refName(raw)
 	if !ok {
 		s.Stats.Repairs++
+		s.Stats.Malformed[RuleAmpersand]++
 		return append(buf, '&'), 1, false
 	}
 	if c := predefined(name); c != 0 {
@@ -2995,6 +3110,7 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 	}
 	if s.resolve == nil {
 		s.Stats.Repairs++
+		s.Stats.Malformed[RuleEntity]++
 		return append(buf, raw[:n]...), n, false
 	}
 	// The reference is read by entityRef, as a token of its own.
@@ -3018,6 +3134,12 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 func (s *Scanner) Skip() bool {
 	depth := len(s.stack)
 	s.skipping = !s.recover && s.resolve == nil
+	if s.skipping {
+		// Nothing inside is counted as breaking a rule: what is read of
+		// it is its structure.
+		m := s.Stats.Malformed
+		defer func() { s.Stats.Malformed = m }()
+	}
 	defer func() { s.skipping = false }()
 	for len(s.stack) >= depth {
 		if s.Next() == EOF {
