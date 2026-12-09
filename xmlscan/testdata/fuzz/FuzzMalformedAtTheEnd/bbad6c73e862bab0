@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<a xmlns:p=\">rn:x\" xmlns:q=\"urn:x\" =a\"\" b=\"\" c=\"\" d=\"\" e=\"\" f=\"\"\xff\x7f\xff\xff\" p:h=\"\" q:h=\"\"/u")

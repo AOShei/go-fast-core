@@ -238,7 +238,12 @@ func (d *Decoder) incomplete(src []byte, s int) bool {
 	return need > left
 }
 
-// A Reader decodes a stream as it is read.
+// A Reader decodes a stream as it is read. A character the end of the
+// stream cuts short is U+FFFD, counted in Invalid, as Decode reads it at
+// the end; one an error from the stream it reads cuts short is left out,
+// and the error given after what comes before it: the bytes that would
+// complete it may follow where the error stopped the stream (a limit,
+// say), so it is not known to be no character.
 type Reader struct {
 	r       io.Reader
 	d       Decoder
@@ -282,10 +287,17 @@ func (r *Reader) Read(p []byte) (int, error) {
 			}
 		}
 		var used, bad int
-		r.out, used, bad = r.d.Decode(r.out[:0], r.in[r.inPos:r.inEnd], r.err != nil)
+		final := r.err == io.EOF
+		r.out, used, bad = r.d.Decode(r.out[:0], r.in[r.inPos:r.inEnd], final)
 		r.outPos = 0
 		r.inPos += used
 		r.invalid += bad
+		if r.err != nil && !final {
+			// An error ends the stream where it cut it: a character it
+			// cut short is not read as U+FFFD, as at the end of the
+			// stream, since the bytes that complete it may follow.
+			r.inPos = r.inEnd
+		}
 	}
 	n := copy(p, r.out[r.outPos:])
 	r.outPos += n

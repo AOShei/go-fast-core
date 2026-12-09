@@ -396,6 +396,7 @@ type Scanner struct {
 	started    bool      // the root element has begun
 	doctyped   bool      // a document type declaration has been passed over, or read
 	ended      bool      // the scan reached the end of its input, and counted an input with no element
+	sniffing   bool      // sniff is reading the first bytes, in an encoding not yet known
 	outside    bool      // the run of text being read is outside the root element, and counted
 	cdataOut   bool      // the Text token is of a CDATA section outside the root element, counted at its start
 	dashes     bool      // the comment being read holds "--"
@@ -793,6 +794,16 @@ func (s *Scanner) repair(what string) bool {
 // unless the scan had failed already.
 func (s *Scanner) Abort(err error) { s.fail(err) }
 
+// cleanEnd reports whether the input has come to its end with no error
+// from the reader, or the replacement text of an entity to its end: what
+// runs to such an end is read as the end leaves it, markup kept as text,
+// a comment or a CDATA section ended there. A reader's error ends the
+// scan without reading so what it cuts short, as it ends the scan before
+// a tag it cuts short.
+func (s *Scanner) cleanEnd() bool {
+	return s.eof && (s.late == nil || len(s.frames) > 0)
+}
+
 // more reads more input into the window, keeping the unconsumed part,
 // which moves to the front. It reports whether any bytes were added.
 func (s *Scanner) more() bool {
@@ -825,7 +836,7 @@ func (s *Scanner) more() bool {
 	}
 	// Fill the window: a construct that did not fit is parsed again from
 	// its start, so each call must at least double what it can see.
-	added := false
+	added, start := false, s.end
 	for idle := 0; s.end < len(s.buf); {
 		n, err := s.r.Read(s.buf[s.end:])
 		s.end += n
@@ -835,12 +846,17 @@ func (s *Scanner) more() bool {
 		if err != nil {
 			s.eof = true
 			if err != io.EOF {
-				// The bytes that came with the error are scanned first,
-				// so that where the input stops does not depend on how
-				// the reader divides it.
-				if added {
+				// The bytes that came before the error, with it or in
+				// the window still, are scanned first, so that where the
+				// input stops does not depend on how the reader divides
+				// it; but for a character it cuts short, which is left
+				// out, as the decoder of converted input leaves one out.
+				if !s.converted && !s.sniffing {
+					s.end -= cutRune(s.buf[:s.end])
+				}
+				if s.end > 0 {
 					s.late = err
-					return true
+					return s.end > start
 				}
 				s.fail(err)
 				return false
@@ -959,7 +975,11 @@ func (s *Scanner) Next() Kind {
 					if !s.repair("unexpected end of input") {
 						return EOF
 					}
-					s.textEnds(s.buf[s.pos:s.end])
+					if len(s.frames) > 0 {
+						// Of the input, what the end cuts short is not
+						// looked at; a replacement text is whole.
+						s.textEnds(s.buf[s.pos:s.end])
+					}
 					s.text = s.validText(s.decodeLiteral(s.buf[s.pos:s.end]), true)
 					s.tokStart = s.here()
 					s.pos = s.end
@@ -1349,7 +1369,7 @@ func (s *Scanner) section(term []byte) (n, used int, final, ok bool) {
 	switch {
 	case i >= 0 && i <= MaxChunk:
 		return i, i + len(term), true, true
-	case i < 0 && whole && s.eof && len(b) <= MaxChunk:
+	case i < 0 && whole && s.cleanEnd() && len(b) <= MaxChunk:
 		// Not terminated: what there is is the content.
 		what := "comment is not terminated"
 		if term[0] == ']' {
@@ -1379,7 +1399,7 @@ func (s *Scanner) comment() scanStatus {
 	if !ok {
 		return needMore
 	}
-	s.commentFlaws(s.buf[s.pos:s.end], n, final)
+	s.commentFlaws(s.buf[s.pos:s.end], n, final, final && used == n && len(s.frames) == 0)
 	s.text = s.normalizeLines(s.buf[s.pos : s.pos+n])
 	s.pos += used
 	if final {
@@ -1422,22 +1442,22 @@ func (s *Scanner) cdata() scanStatus {
 func (s *Scanner) skipComment() scanStatus {
 	b := s.buf[s.pos:s.end]
 	if i := bytes.Index(b, []byte("-->")); i >= 0 {
-		s.commentFlaws(b, i, true)
+		s.commentFlaws(b, i, true, false)
 		s.pos += i + 3
 		s.mode = modeNormal
 		return skipped
 	}
-	if s.eof {
+	if s.cleanEnd() {
 		if !s.repair("comment is not terminated") {
 			return failed
 		}
-		s.commentFlaws(b, len(b), true)
+		s.commentFlaws(b, len(b), true, len(s.frames) == 0)
 		s.pos, s.mode = s.end, modeNormal
 		return skipped
 	}
 	// Keep the last two bytes: they may be the start of the terminator.
 	if len(b) > 2 {
-		s.commentFlaws(b, len(b)-2, false)
+		s.commentFlaws(b, len(b)-2, false, false)
 		s.pos = s.end - 2
 	}
 	return needMore
@@ -1487,10 +1507,7 @@ func (s *Scanner) markup() scanStatus {
 	b := s.buf[s.pos:s.end]
 	s.outside = false // markup ends a run of text
 	if len(b) < 2 {
-		if s.eof {
-			return s.stray()
-		}
-		return needMore
+		return s.markupShort(b)
 	}
 	// A start tag, the most frequent construct, is tested first; its span
 	// is set here, so that startTag pays nothing for spans when they are
@@ -1552,7 +1569,7 @@ func (s *Scanner) markup() scanStatus {
 			// final: no more input will come into view, at the end of
 			// the input or with the window at the token limit. The
 			// declaration's own window is the token limit.
-			final := s.eof || len(b) >= s.maxToken
+			final := s.cleanEnd() || len(b) >= s.maxToken
 			win := b
 			if final {
 				win = b[:min(len(b), s.maxToken)]
@@ -1576,10 +1593,26 @@ func (s *Scanner) markup() scanStatus {
 			s.tokEnd = s.hereEnd()
 			s.kind = Doctype
 			return emitted
-		case len(b) < len(doctypeOpen) && !s.eof:
-			return needMore
+		case len(b) < len(doctypeOpen):
+			return s.markupShort(b)
 		}
 		return s.stray()
+	}
+	return s.stray()
+}
+
+// markupShort scans markup too short to tell what it is, b, at the end of
+// the window: more is needed, or at a clean end it is kept as text. What
+// the end of the input cuts short is not counted as text outside the root
+// element. Not inlined: markup's hot path stays as short as it was.
+//
+//go:noinline
+func (s *Scanner) markupShort(b []byte) scanStatus {
+	if !s.cleanEnd() {
+		return needMore
+	}
+	if len(s.frames) == 0 && opensMarkup(b) {
+		s.outside = true
 	}
 	return s.stray()
 }
@@ -2195,7 +2228,7 @@ func (s *Scanner) attrsStrict(b []byte, i int) (int, bool, bool, scanStatus) {
 			n += m
 		}
 		if len(s.attrs) >= s.maxAttrs {
-			s.Stats.AttrsCut++
+			s.attrCut()
 		} else {
 			if f := attrFirst[b[start]]; f != 0 {
 				if f == firstX {
@@ -2309,7 +2342,7 @@ func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 				}
 				if lt := bytes.IndexByte(b[i+n:i+n+m], '<'); lt >= 0 {
 					m = lt
-				} else if i+n+m == len(b) && !s.eof {
+				} else if i+n+m == len(b) && !s.cleanEnd() {
 					return i, false, false, needMore
 				}
 				n += m
@@ -3196,7 +3229,11 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 		}
 		if i == first || i == len(raw) || raw[i] != ';' {
 			s.Stats.Repairs++
-			s.Stats.Malformed[RuleCharRef]++
+			if i < len(raw) || !s.endsInput(raw) {
+				// Not a reference the end of the input cuts short, which
+				// more digits and a ';' could complete.
+				s.Stats.Malformed[RuleCharRef]++
+			}
 			return append(buf, '&'), 1, false
 		}
 		if r == 0 || r > utf8.MaxRune || (r >= 0xD800 && r <= 0xDFFF) {
@@ -3212,7 +3249,9 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 	name, n, ok := refName(raw)
 	if !ok {
 		s.Stats.Repairs++
-		s.Stats.Malformed[RuleAmpersand]++
+		if !refOpen(raw) || !s.endsInput(raw) {
+			s.Stats.Malformed[RuleAmpersand]++
+		}
 		return append(buf, '&'), 1, false
 	}
 	if c := predefined(name); c != 0 {
