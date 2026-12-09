@@ -79,8 +79,8 @@ const (
 	Active
 	// Macro is a field that runs a macro when it is clicked:
 	// MACROBUTTON, whose instruction names the macro. Raised as
-	// input.active_content, counted as an action that runs a macro (as a
-	// PowerPoint action that runs one is).
+	// input.active_content, as a field that runs a macro (go-fast-odf's
+	// kind for text:execute-macro, into which LibreOffice reads it).
 	Macro
 )
 
