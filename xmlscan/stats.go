@@ -83,17 +83,17 @@ const (
 	// read. Counted in Stats.Repairs too. Where Resolve is set, it
 	// decides, and nothing is counted here.
 	RuleEntity
-	// RuleNonCharacter: U+FFFE or U+FFFF, which XML does not allow
-	// ("Char"), written as it is or by a character reference ("Legal
-	// Character"), kept: in text, in an attribute value that is read, in
-	// a comment or a processing instruction. Counted once for each
-	// character. A reference to U+0000, to a surrogate or past U+10FFFF
-	// is read as U+FFFD and counted in CharRefsReplaced instead. The
-	// control characters XML does not allow (all below U+0020 but tab,
-	// line feed and carriage return) are kept and not counted: the text
-	// conventions remove them from extracted text, and a library that
-	// does says so (text.control_characters_removed).
-	RuleNonCharacter
+	// RuleChar: a character XML does not allow ("Char"): a control
+	// character (below U+0020, but tab, line feed and carriage return),
+	// U+FFFE or U+FFFF, written as it is or by a character reference
+	// ("Legal Character"), kept: in text, in an attribute value that is
+	// read, in a comment, a processing instruction or a document type
+	// declaration. Counted once for each character. A reference to U+0000, to a surrogate or past
+	// U+10FFFF is read as U+FFFD and counted in CharRefsReplaced instead.
+	// The text conventions remove control characters from extracted
+	// text, and a library that does says so as well
+	// (text.control_characters_removed).
+	RuleChar
 	// RuleAttrSpace: an attribute that follows the value of the one
 	// before with no white space between them.
 	RuleAttrSpace
@@ -103,9 +103,42 @@ const (
 	// instruction's target, or a processing instruction with no target.
 	// Counted once for each name.
 	RuleName
+	// RuleDuplicateAttr: an attribute given twice in one start tag
+	// ("Unique Att Spec"): by the same name, or, with two prefixes bound
+	// to the same namespace, by the same namespace and local name
+	// (Namespaces in XML, "Attributes Unique"). Both are kept, Attr finds
+	// the first and AttrAt gives each. Counted once for each attribute
+	// that repeats one before it, among those kept (MaxAttrs).
+	RuleDuplicateAttr
+	// RuleQName: a name that Namespaces in XML does not allow: an
+	// element's or an attribute's name with two colons, with nothing
+	// before or after its colon, or whose part after it does not start
+	// with a character a name may start with ("QName"); a colon in a
+	// processing instruction's target, or in the name of an entity or a
+	// notation a document type declaration declares ("No colons").
+	// Counted once for each name; the name is read as written.
+	RuleQName
+	// RuleNamespace: a prefix or a namespace declaration that Namespaces
+	// in XML does not allow, read past: a prefix not declared ("Prefix
+	// Declared") of an attribute, counted as its tag is read (reading
+	// its value then ends the scan with ErrSyntax, without
+	// Options.Recover), or, with Options.Recover, of an element (without
+	// it, ErrSyntax); a declaration that undeclares a prefix
+	// (xmlns:p="", "No Prefix Undeclaring"), declares the prefix xmlns,
+	// binds the prefix xml to another namespace or another prefix or the
+	// default namespace to the namespace of xml or of xmlns ("Reserved
+	// Prefixes and Namespace Names"); a namespace name that is not a URI
+	// reference by the grammar of RFC 3986 (one Options.Spaces names is
+	// taken to be one). Counted once for each.
+	RuleNamespace
 	// RuleComment: a comment that holds "--", or whose text ends with
 	// "-". Counted once for each comment.
 	RuleComment
+	// RuleCDATAEnd: "]]>" in text, which XML does not allow outside a
+	// CDATA section ("CharData"), read as text. Counted once for each,
+	// in text as written ("]]&gt;" is allowed), wherever the text is cut
+	// into tokens.
+	RuleCDATAEnd
 	// RuleEndTag: an end tag that holds more than its name and white
 	// space.
 	RuleEndTag
@@ -128,6 +161,33 @@ const (
 	// has begun or after another (without Markup those end the scan with
 	// ErrDTD).
 	RuleDoctype
+	// RuleDeclarationSyntax: an XML declaration at the start of the input
+	// not written as XML writes one ("XMLDecl"): a version "1." and
+	// digits, then perhaps an encoding name and a standalone "yes" or
+	// "no", in that order, each after white space, in quotes. Not what it
+	// says: an encoding it names is read as the encoding (or not, as
+	// Options says). Counted once for the declaration.
+	RuleDeclarationSyntax
+	// RuleEncoding: an XML declaration that names an encoding the input
+	// is not in ("Encoding Declaration"), as its byte order mark or its
+	// bytes show: another than UTF-8 after the byte order mark of UTF-8
+	// (read in the encoding named, as before), another than UTF-16 in
+	// input that is UTF-16 by its mark or its first bytes (read as
+	// UTF-16), or UTF-16 in input that reads as ASCII (read as such).
+	// Counted once for the declaration. An encoding no mark or byte
+	// contradicts is taken as named; with Options.Decoded, the input was
+	// decoded before the scanner, which does not look at it.
+	RuleEncoding
+	// RuleDoctypeSyntax: a document type declaration not written as XML
+	// writes one ("doctypedecl"): a name, perhaps an external identifier,
+	// perhaps an internal subset whose markup declarations, comments,
+	// processing instructions and parameter-entity references are each
+	// written as XML writes them, with no parameter-entity reference
+	// inside a declaration ("PEs in Internal Subset"). Not what the
+	// declarations mean: nothing is fetched or declared. Counted once
+	// for the declaration; one the scanner repairs, its end not found
+	// where it should be, is counted in Repairs instead.
+	RuleDoctypeSyntax
 
 	// NumRules is the number of rules Malformed counts.
 	NumRules
@@ -168,20 +228,27 @@ func (m *Malformed) Most(o *Malformed) {
 // ruleNames words each rule's places for Message: one place, and any
 // other number.
 var ruleNames = [NumRules][2]string{
-	RuleLessThanInValue: {`attribute value holding "<"`, `attribute values holding "<"`},
-	RuleAmpersand:       {`"&" that starts no reference`, `"&" that start no reference`},
-	RuleCharRef:         {`character reference without its digits or ";"`, `character references without their digits or ";"`},
-	RuleEntity:          {"reference to an entity that is not declared", "references to entities that are not declared"},
-	RuleNonCharacter:    {"noncharacter U+FFFE or U+FFFF, which XML does not allow", "noncharacters U+FFFE or U+FFFF, which XML does not allow"},
-	RuleAttrSpace:       {"attribute with no white space before it", "attributes with no white space before them"},
-	RuleName:            {"name holding a character names may not hold", "names holding characters names may not hold"},
-	RuleComment:         {`comment holding "--"`, `comments holding "--"`},
-	RuleEndTag:          {"end tag holding more than its name", "end tags holding more than their names"},
-	RuleTextOutside:     {"piece of text outside the root element", "pieces of text outside the root element"},
-	RuleSecondRoot:      {"element after the root element", "elements after the root element"},
-	RuleNoRoot:          {"XML stream with no element", "XML streams with no element"},
-	RuleDeclaration:     {`XML declaration ("<?xml") not at the start`, `XML declarations ("<?xml") not at the start`},
-	RuleDoctype:         {`document type declaration out of place or not written "<!DOCTYPE"`, `document type declarations out of place or not written "<!DOCTYPE"`},
+	RuleLessThanInValue:   {`attribute value holding "<"`, `attribute values holding "<"`},
+	RuleAmpersand:         {`"&" that starts no reference`, `"&" that start no reference`},
+	RuleCharRef:           {`character reference without its digits or ";"`, `character references without their digits or ";"`},
+	RuleEntity:            {"reference to an entity that is not declared", "references to entities that are not declared"},
+	RuleChar:              {"character XML does not allow (a control character, U+FFFE or U+FFFF)", "characters XML does not allow (control characters, U+FFFE or U+FFFF)"},
+	RuleAttrSpace:         {"attribute with no white space before it", "attributes with no white space before them"},
+	RuleName:              {"name holding a character names may not hold", "names holding characters names may not hold"},
+	RuleDuplicateAttr:     {"attribute given twice in one tag", "attributes given twice in one tag"},
+	RuleQName:             {"name with a colon out of place", "names with a colon out of place"},
+	RuleNamespace:         {"prefix not declared or namespace declaration not allowed", "prefixes not declared or namespace declarations not allowed"},
+	RuleComment:           {`comment holding "--"`, `comments holding "--"`},
+	RuleCDATAEnd:          {`"]]>" in text`, `"]]>" in text`},
+	RuleEndTag:            {"end tag holding more than its name", "end tags holding more than their names"},
+	RuleTextOutside:       {"piece of text outside the root element", "pieces of text outside the root element"},
+	RuleSecondRoot:        {"element after the root element", "elements after the root element"},
+	RuleNoRoot:            {"XML stream with no element", "XML streams with no element"},
+	RuleDeclaration:       {`XML declaration ("<?xml") not at the start`, `XML declarations ("<?xml") not at the start`},
+	RuleDoctype:           {`document type declaration out of place or not written "<!DOCTYPE"`, `document type declarations out of place or not written "<!DOCTYPE"`},
+	RuleDeclarationSyntax: {"XML declaration not written as one must be", "XML declarations not written as one must be"},
+	RuleEncoding:          {"XML declaration naming an encoding the input is not in", "XML declarations naming an encoding the input is not in"},
+	RuleDoctypeSyntax:     {"document type declaration not written as one must be", "document type declarations not written as one must be"},
 }
 
 // Message describes the places m counts, as the message of the

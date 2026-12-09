@@ -134,9 +134,11 @@ type Package struct {
 	trailing  []byte // what follows the end of the archive, up to MaxTrailing
 	afterEnd  int64  // how many bytes follow it in all
 
-	cutMu    sync.Mutex
-	cut      map[string]int64 // by relationships part: external targets cut to their bound
-	cutNames map[string]int64 // names of parts and their types put in the output, cut: the bytes left out
+	cutMu       sync.Mutex
+	cut         map[string]int64                       // by relationships part: external targets cut to their bound
+	cutNames    map[string]int64                       // names of parts and their types put in the output, cut: the bytes left out
+	malformed   map[string]xmlscan.Malformed           // by part the package reads itself: what breaks a rule of XML (Malformed)
+	onMalformed func(name string, m xmlscan.Malformed) // SetMalformedFunc
 }
 
 // Open reads the archive's directory and, if there is one, the table of
@@ -863,6 +865,7 @@ func (p *Package) readContentTypes() error {
 				}
 			}
 		case xmlscan.EOF:
+			p.noteMalformed(contentTypesName, &s)
 			if err := s.Err(); err != nil {
 				if errors.Is(err, ErrBudget) {
 					return err
@@ -871,6 +874,68 @@ func (p *Package) readContentTypes() error {
 			}
 			return nil
 		}
+	}
+}
+
+// Malformed returns what breaks a rule of XML, read as written, in the
+// parts the package reads itself: the table of content types and the
+// relationships parts read so far (Rels). A part read more than once
+// counts once, with the most each rule was counted in one reading
+// (xmlscan.Malformed.Most). Parts the caller scans (Scan, ScanPart) are
+// counted by the caller's scanner.
+func (p *Package) Malformed() xmlscan.Malformed {
+	p.cutMu.Lock()
+	defer p.cutMu.Unlock()
+	var m xmlscan.Malformed
+	for _, pm := range p.malformed {
+		m.Add(&pm)
+	}
+	return m
+}
+
+// SetMalformedFunc has f called with what breaks a rule of XML in each
+// part the package reads itself (Malformed): at once for each part read
+// so far, with its count, then after each reading of a part that counts
+// any, with that reading's count, which may repeat an earlier reading's
+// (a caller keeps the most, xmlscan.Malformed.Most). It is for a caller
+// that counts several packages of one file, each part once. f may be
+// called from several goroutines at once.
+func (p *Package) SetMalformedFunc(f func(name string, m xmlscan.Malformed)) {
+	p.cutMu.Lock()
+	p.onMalformed = f
+	type part struct {
+		name string
+		m    xmlscan.Malformed
+	}
+	parts := make([]part, 0, len(p.malformed))
+	for name, m := range p.malformed {
+		parts = append(parts, part{name, m})
+	}
+	p.cutMu.Unlock()
+	if f == nil {
+		return
+	}
+	for _, pt := range parts {
+		f(pt.name, pt.m)
+	}
+}
+
+// noteMalformed keeps what the scanner s counted in the part name.
+func (p *Package) noteMalformed(name string, s *xmlscan.Scanner) {
+	if s.Stats.Malformed.Total() == 0 {
+		return
+	}
+	p.cutMu.Lock()
+	if p.malformed == nil {
+		p.malformed = map[string]xmlscan.Malformed{}
+	}
+	m := p.malformed[name]
+	m.Most(&s.Stats.Malformed)
+	p.malformed[name] = m
+	f := p.onMalformed
+	p.cutMu.Unlock()
+	if f != nil {
+		f(name, s.Stats.Malformed)
 	}
 }
 
@@ -929,6 +994,7 @@ func (p *Package) RelsWith(source string, s *xmlscan.Scanner) ([]Rel, error) {
 			}
 			rels = append(rels, r)
 		case xmlscan.EOF:
+			p.noteMalformed(name, s)
 			if err := s.Err(); err != nil {
 				if errors.Is(err, ErrBudget) {
 					return rels, err

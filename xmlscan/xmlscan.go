@@ -400,6 +400,7 @@ type Scanner struct {
 	cdataOut   bool      // the Text token is of a CDATA section outside the root element, counted at its start
 	dashes     bool      // the comment being read holds "--"
 	startAt    int64     // the offset of the input's first character, after a byte order mark
+	sniffed    uint8     // what sniff found the input to be in (sniffedUTF8, ...)
 	tagc       tagCounts // what the start tag being read breaks (malformed.go)
 	//lint:ignore U1000 read and written with the xmlscanpoison tag (poison.go)
 	poisoned int // with the xmlscanpoison tag: the window is overwritten up to here
@@ -451,23 +452,27 @@ type Scanner struct {
 	// elements and attributes mostly use a few prefixes, which then cost
 	// no lookup. known holds prefixes of up to knownBytes bytes, in the
 	// place a hash of the prefix gives; lastPrefix the last longer one.
-	known      [knownPrefixes]knownPrefix
-	lastPrefix []byte
-	lastBind   int32
-	lastGen    uint64
-	gen        uint64    // changes whenever the bindings in scope change
-	scratch    []byte    // decoded text of the current token
-	attrBuf    []byte    // decoded attribute values of the current token
-	fixed      []byte    // the text of the current token, made valid UTF-8 (validText)
-	ascii      bool      // the text of the token being read is known to be ASCII
-	fixValue   []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
-	namesHigh  bool      // a name in the current start tag has a byte beyond ASCII
-	raws       []rawName // the names as written of the open elements that are mended
-	skipping   bool      // Skip is passing over an element: text and attributes are not read
-	attrFix    [][]byte  // the attribute names made valid UTF-8, by index; nil for one that is
-	attrNested [][]byte  // entities being expanded in an attribute value
-	endURI     []byte
-	endSpace   Space
+	known       [knownPrefixes]knownPrefix
+	lastPrefix  []byte
+	lastBind    int32
+	lastGen     uint64
+	gen         uint64    // changes whenever the bindings in scope change
+	scratch     []byte    // decoded text of the current token
+	attrBuf     []byte    // decoded attribute values of the current token
+	fixed       []byte    // the text of the current token, made valid UTF-8 (validText)
+	ascii       bool      // the text of the token being read is known to be ASCII
+	cutBrackets uint8     // the ']' that end the last text cut short of a '<' (textEnds)
+	cutEnd      int64     // where the text cutBrackets counts for ends (cutAt)
+	fixValue    []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
+	namesHigh   bool      // a name in the current start tag has a byte beyond ASCII
+	dupKeys     []uint64  // the prints of a tag's attributes, sorted (dupAttrs)
+	prefixed    bool      // an attribute of the current start tag has a prefix (attrFlaws)
+	raws        []rawName // the names as written of the open elements that are mended
+	skipping    bool      // Skip is passing over an element: text and attributes are not read
+	attrFix     [][]byte  // the attribute names made valid UTF-8, by index; nil for one that is
+	attrNested  [][]byte  // entities being expanded in an attribute value
+	endURI      []byte
+	endSpace    Space
 
 	// Stats counts repairs, cuts and expansion.
 	Stats Stats
@@ -598,7 +603,7 @@ func (s *Scanner) reset(opts *Options) {
 	}
 	s.attrs, s.scratch, s.attrBuf, s.tag, s.read = s.attrs[:0], s.scratch[:0], s.attrBuf[:0], nil, s.read[:0]
 	s.frames, s.attrNested = s.frames[:0], s.attrNested[:0]
-	s.closing, s.over, s.skips = 0, 0, 0
+	s.closing, s.over, s.skips, s.cutBrackets = 0, 0, 0, 0
 
 	s.maxDepth, s.maxToken, s.maxAttrs, s.maxEntity = DefaultMaxDepth, DefaultMaxTokenBytes, DefaultMaxAttrs, DefaultMaxEntityDepth
 	s.maxValue = 0
@@ -954,6 +959,7 @@ func (s *Scanner) Next() Kind {
 					if !s.repair("unexpected end of input") {
 						return EOF
 					}
+					s.textEnds(s.buf[s.pos:s.end])
 					s.text = s.validText(s.decodeLiteral(s.buf[s.pos:s.end]), true)
 					s.tokStart = s.here()
 					s.pos = s.end
@@ -1006,6 +1012,7 @@ func (s *Scanner) popFrame() {
 	f := s.frames[len(s.frames)-1]
 	s.frames = s.frames[:len(s.frames)-1]
 	s.r, s.buf, s.pos, s.end, s.base, s.eof, s.own = f.r, f.buf, f.pos, f.end, f.base, f.eof, f.own
+	s.cutBrackets = 0
 }
 
 // charData scans text up to the next '<'.
@@ -1036,6 +1043,18 @@ func (s *Scanner) charData() scanStatus {
 				if n = cutText(b); n == 0 {
 					return needMore
 				}
+				// Cut short of a '<': more text follows.
+				text, used := s.decodeText(b[:n])
+				s.pos += used
+				if used == n {
+					s.cutBrackets, s.cutEnd = brackets(b[:n]), s.cutAt()
+				}
+				if len(text) == 0 {
+					return skipped
+				}
+				s.text = text
+				s.kind = Text
+				return emitted
 			}
 		}
 		text, used := s.decodeText(b[:n])
@@ -1064,6 +1083,7 @@ func (s *Scanner) charData() scanStatus {
 		look = look[:MaxChunk+1]
 	}
 	n := bytes.IndexByte(look, '<')
+	cut := false // short of a '<': more text follows
 	if n < 0 && len(look) < len(b) {
 		n = len(look) // more than a piece of text: cut below
 	}
@@ -1079,9 +1099,11 @@ func (s *Scanner) charData() scanStatus {
 			if n = cutText(b); n == 0 {
 				return needMore
 			}
+			cut = true
 		}
 	}
 	if n > MaxChunk {
+		cut = true // no '<' in look
 		if m := cutText(b[:n]); m > 0 {
 			n = m
 		}
@@ -1095,6 +1117,9 @@ func (s *Scanner) charData() scanStatus {
 	}
 	text, used := s.decodeText(raw)
 	s.pos += used
+	if cut && used == n {
+		s.cutBrackets, s.cutEnd = brackets(raw), s.cutAt()
+	}
 	if s.spans {
 		s.tokStart, s.tokEnd = s.at(from), s.hereEnd()
 	}
@@ -1104,6 +1129,13 @@ func (s *Scanner) charData() scanStatus {
 	s.text = text
 	s.kind = Text
 	return emitted
+}
+
+// cutAt is where the scanner is, in the input or in the replacement text
+// being read, with how many replacement texts are being read in the top
+// bits: text cut short goes on there.
+func (s *Scanner) cutAt() int64 {
+	return s.base + int64(s.pos) | int64(len(s.frames))<<56
 }
 
 // refName returns the name of the named reference at the start of raw
@@ -1196,6 +1228,7 @@ func (s *Scanner) entityRef(raw []byte, start int64) (scanStatus, bool) {
 	}
 	s.pos += n
 	s.frames = append(s.frames, frame{r: s.r, buf: s.buf, pos: s.pos, end: s.end, base: s.base, eof: s.eof, own: s.own, name: name})
+	s.cutBrackets = 0 // "]]" before a reference and ">" after it are no "]]>"
 	s.r, s.buf, s.pos, s.end, s.base, s.eof, s.own = nil, repl, 0, len(repl), 0, true, false
 	return skipped, true
 }
@@ -1427,6 +1460,15 @@ var nameStarts = func() (t [256]bool) {
 	return
 }()
 
+// asciiStarts marks the ASCII bytes a name may start with: a name whose
+// part after its colon starts with another is looked at by qnameBad.
+var asciiStarts = func() (t [256]bool) {
+	for c := range 0x80 {
+		t[c] = nameStarts[c]
+	}
+	return
+}()
+
 // stray makes a '<' that starts no markup a Text token of its own.
 func (s *Scanner) stray() scanStatus {
 	if !s.repair("a '<' that starts no markup") {
@@ -1520,7 +1562,9 @@ func (s *Scanner) markup() scanStatus {
 				return needMore
 			}
 			if repaired {
-				s.Stats.Repairs++
+				s.Stats.Repairs++ // and not looked at again (RuleDoctypeSyntax)
+			} else {
+				s.doctypeFlaws(b[:n])
 			}
 			if s.started || s.doctyped || !bytes.HasPrefix(b, doctypeOpen) {
 				s.Stats.Malformed[RuleDoctype]++
@@ -1570,6 +1614,7 @@ func (s *Scanner) doctype(b []byte) scanStatus {
 			if !bytes.HasPrefix(b, doctypeOpen) {
 				s.Stats.Malformed[RuleDoctype]++
 			}
+			s.doctypeFlaws(b[:i+1])
 			s.doctyped = true
 			s.pos += i + 1
 			return skipped
@@ -1833,7 +1878,7 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		b = b[:maxTag]
 	}
 	i, colon := 1, -1
-	s.namesHigh, s.tagc.live = false, false
+	s.namesHigh, s.tagc.live, s.prefixed = false, false, false
 	for ; i < len(b); i++ {
 		if k := tagNameClass[b[i]]; k != nameChar {
 			if k == nameEnd {
@@ -1843,6 +1888,8 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 			case nameColon:
 				if colon < 0 {
 					colon = i - 1
+				} else {
+					s.badElemQName() // a second colon
 				}
 			case nameHigh:
 				s.namesHigh = true // to be checked for UTF-8
@@ -1896,6 +1943,16 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		if s.namesHigh {
 			s.highNames(b, name)
 		}
+		if colon >= 0 {
+			s.elemQName(name, colon)
+		}
+		s.tag = b[:i]
+		if s.prefixed {
+			s.attrQNames()
+		}
+		if len(s.attrs) > 1 {
+			s.dupAttrs(false)
+		}
 		s.Stats.Flattened++
 		if !selfClose {
 			s.over++
@@ -1907,7 +1964,11 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 push:
 	s.tag = b[:i]
 	s.push(name, colon, declares)
-	if s.bind == bindUndeclared && !s.recover && !s.skipping {
+	if s.bind == bindUndeclared && !s.skipping {
+		if s.recover {
+			s.Stats.Malformed[RuleNamespace]++ // read as a namespace not known
+			goto declared
+		}
 		// Namespaces in XML, Prefix Declared; an attribute's prefix is
 		// checked when the attribute is read (attrBind).
 		prefix := s.qname[:bytes.IndexByte(s.qname, ':')]
@@ -1916,6 +1977,12 @@ push:
 		}
 		s.syntax(fmt.Sprintf("prefix %q is not declared", clip(prefix)))
 		return failed
+	}
+declared:
+	if s.prefixed {
+		s.attrFlaws(colon)
+	} else if len(s.attrs) > 1 {
+		s.dupAttrs(false) // no prefixes: by their names alone
 	}
 	s.pos += i
 	s.pendingEnd = selfClose
@@ -2076,6 +2143,9 @@ func (s *Scanner) attrsStrict(b []byte, i int) (int, bool, bool, scanStatus) {
 				case nameColon:
 					if acolon < 0 {
 						acolon = i - start
+						s.prefixed = true
+					} else {
+						s.badAttrQName(start) // a second colon
 					}
 				case nameHigh:
 					s.namesHigh = true // to be checked for UTF-8
@@ -2193,6 +2263,9 @@ func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 				case nameColon:
 					if acolon < 0 {
 						acolon = i - start
+						s.prefixed = true
+					} else {
+						s.badAttrQName(start) // a second colon
 					}
 				case nameHigh:
 					s.namesHigh = true // to be checked for UTF-8
@@ -2344,7 +2417,13 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 		default:
 			continue // an ordinary attribute whose name starts with "xmlns"
 		}
-		s.declare(prefix, s.attrValue(i))
+		uri := s.attrValue(i)
+		s.declFlaws(prefix, uri)
+		if s.declare(prefix, uri) == SpaceUnknown && !uriRef(uri) {
+			// A namespace name the reader names (Options.Spaces) is a
+			// URI reference; another is looked at here.
+			s.Stats.Malformed[RuleNamespace]++
+		}
 	}
 	if int(e.bindMark) != len(s.binds) {
 		s.gen++
@@ -2354,6 +2433,12 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 	var prefix []byte
 	if colon >= 0 {
 		prefix = name[:colon]
+		// What follows the colon (what follows the name, if nothing) is
+		// to start a name; else elemQName looks closer. The tag may end
+		// with the name, where Recover ends it at a "<" that follows.
+		if colon == 0 || colon+2 >= len(s.tag) || !asciiStarts[s.tag[colon+2]] {
+			s.elemQName(name, colon)
+		}
 	}
 	// A child usually has its parent's prefix. If this tag declared
 	// nothing, the parent's answer is the answer.
@@ -2400,8 +2485,8 @@ resolved:
 func wholeName(full []byte) []byte { return bytes.Clone(full) }
 
 // declare binds prefix ("" for the default namespace) to uri, until the
-// element being opened, if any, closes.
-func (s *Scanner) declare(prefix, uri []byte) {
+// element being opened, if any, closes, and returns the Space of uri.
+func (s *Scanner) declare(prefix, uri []byte) Space {
 	space := SpaceUnknown
 	if len(uri) == 0 {
 		space = NoSpace // xmlns="" undeclares the default namespace
@@ -2410,7 +2495,7 @@ func (s *Scanner) declare(prefix, uri []byte) {
 	}
 	if len(s.bindNames)+len(prefix)+len(uri) > MaxBindingBytes {
 		s.Stats.BindingsCut++
-		return
+		return space
 	}
 	slot, known := s.slots[string(prefix)]
 	if !known {
@@ -2433,6 +2518,7 @@ func (s *Scanner) declare(prefix, uri []byte) {
 	s.binds = append(s.binds, binding{start, end, int32(len(s.bindNames)), space, slot, s.heads[slot]})
 	s.heads[slot] = int32(len(s.binds) - 1)
 	s.gen++
+	return space
 }
 
 // localOf returns the local part of a kept name; empty when the name was
@@ -2746,7 +2832,7 @@ func (s *Scanner) decodeValue(raw []byte) []byte {
 		// Nothing to decode: bytes beyond ASCII, which must be UTF-8,
 		// or '<'.
 		v := raw
-		s.nonchars(v)
+		s.valueChars(v)
 		if !charset.ValidUTF8(v) {
 			start := len(s.attrBuf)
 			s.attrBuf = s.appendValid(s.attrBuf, v)
@@ -2763,7 +2849,7 @@ func (s *Scanner) decodeValue(raw []byte) []byte {
 	s.valueEnd, s.valueFull = start+room, false
 	s.attrBuf = s.decodeAttr(s.attrBuf, raw)
 	v := s.attrBuf[start:]
-	s.nonchars(v)
+	s.valueChars(v)
 	if !charset.ValidUTF8(v) {
 		s.fixValue = s.appendValid(s.fixValue[:0], v)
 		s.attrBuf = append(s.attrBuf[:start], s.fixValue...)
@@ -2780,18 +2866,19 @@ func (s *Scanner) decodeValue(raw []byte) []byte {
 	return v
 }
 
-// needsAttrDecode reports whether a value holds '&', a byte below 0x0E
-// (tab, line feed and carriage return become spaces), '<' (which a value
-// may not hold: decodeValue counts it) or a byte beyond ASCII (UTF-8, to
-// be checked), looking at eight bytes at a time. A value of printable
-// ASCII other than '<' is used as it stands.
+// needsAttrDecode reports whether a value holds '&', a byte below 0x20
+// (tab, line feed and carriage return become spaces; the others, control
+// characters, decodeValue counts), '<' (which a value may not hold:
+// decodeValue counts it) or a byte beyond ASCII (UTF-8, to be checked),
+// looking at eight bytes at a time. A value of printable ASCII other than
+// '<' is used as it stands.
 func needsAttrDecode(v []byte) bool {
 	const ones, highs = 0x0101010101010101, 0x8080808080808080
 	for len(v) >= 8 {
 		x := binary.LittleEndian.Uint64(v)
 		y := x ^ (0x26 * ones) // '&' becomes zero
 		z := x ^ (0x3C * ones) // '<' becomes zero
-		if ((y-ones)&^y|(z-ones)&^z|(x-0x0E*ones)&^x|x)&highs != 0 {
+		if ((y-ones)&^y|(z-ones)&^z|(x-0x20*ones)&^x|x)&highs != 0 {
 			break
 		}
 		v = v[8:]
@@ -2807,7 +2894,7 @@ func needsAttrDecode(v []byte) bool {
 // attrStops marks the bytes of a value that needsAttrDecode looks for.
 var attrStops = func() (t [256]bool) {
 	for c := range 256 {
-		t[c] = c == '&' || c == '<' || c == '\t' || c == '\n' || c == '\r' || c >= 0x80
+		t[c] = c == '&' || c == '<' || c < 0x20 || c >= 0x80
 	}
 	return
 }()
@@ -2829,12 +2916,13 @@ func hasAttrSpace(v []byte) bool {
 func (s *Scanner) validText(t []byte, count bool) []byte {
 	if valid, bad := validChars(t); valid {
 		if count {
-			s.Stats.Malformed[RuleNonCharacter] += bad
+			s.Stats.Malformed[RuleChar] += bad
 		}
 		return t
 	}
 	if count {
 		s.nonchars(t)
+		s.Stats.Malformed[RuleChar] += controls(t)
 	}
 	s.fixed = s.appendValid(s.fixed[:0], t)
 	return s.fixed
@@ -2979,20 +3067,36 @@ func (s *Scanner) decodeText(raw []byte) ([]byte, int) {
 		// Short text, the usual case in a spreadsheet: one look by hand
 		// is cheaper than two calls. It also finds text that is ASCII,
 		// which Next need not check for UTF-8.
-		plain, high := true, byte(0)
+		plain, marked, high := true, false, byte(0)
 		for _, c := range raw {
-			if c == '&' || c == '\r' {
-				plain = false
-				break
+			if k := textStops[c]; k != 0 {
+				if k == textStop {
+					plain = false
+					break
+				}
+				marked = true // '>'
 			}
 			high |= c
 		}
 		if plain {
 			s.ascii = high < 0x80
+			if marked {
+				if s.ascii {
+					s.textMarks(raw) // validText looks at text beyond ASCII
+				} else {
+					s.textEnds(raw)
+				}
+			}
 			return raw, len(raw)
 		}
 	}
+	// "]]>" is counted here, in the text as written: in what validText
+	// is given, references may stand for it.
+	gt := bytes.IndexByte(raw, '>') >= 0
 	if bytes.IndexByte(raw, '&') < 0 {
+		if gt {
+			s.textEnds(raw)
+		}
 		return s.normalizeLines(raw), len(raw)
 	}
 	buf := s.scratch[:0]
@@ -3004,6 +3108,9 @@ func (s *Scanner) decodeText(raw []byte) ([]byte, int) {
 			var stop bool
 			buf, n, stop = s.reference(buf, raw[i:])
 			if stop {
+				if gt {
+					s.textEnds(raw[:i])
+				}
 				s.scratch = buf
 				return buf, i
 			}
@@ -3023,6 +3130,9 @@ func (s *Scanner) decodeText(raw []byte) ([]byte, int) {
 			buf = append(buf, raw[i:j]...)
 			i = j
 		}
+	}
+	if gt {
+		s.textEnds(raw[:i])
 	}
 	s.scratch = buf
 	return buf, i

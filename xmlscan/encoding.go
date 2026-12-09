@@ -14,6 +14,7 @@ import (
 // encoding an XML declaration names, decoded by go-fast-core/charset. An
 // encoding it does not decode is ErrEncoding.
 func (s *Scanner) sniff() {
+	s.sniffed = sniffedNone
 	for s.end-s.pos < 5 && s.more() { // enough to recognize "<?xml"
 	}
 	if s.err != nil {
@@ -23,19 +24,24 @@ func (s *Scanner) sniff() {
 	switch {
 	case bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}):
 		s.pos += 3
+		s.sniffed = sniffedUTF8
 	case bytes.HasPrefix(b, []byte{0xFF, 0xFE}):
 		s.pos += 2
 		s.convert(charset.UTF16LE)
+		s.sniffed = sniffedUTF16
 		return
 	case bytes.HasPrefix(b, []byte{0xFE, 0xFF}):
 		s.pos += 2
 		s.convert(charset.UTF16BE)
+		s.sniffed = sniffedUTF16
 		return
 	case len(b) >= 4 && b[0] == '<' && b[1] == 0 && b[3] == 0:
 		s.convert(charset.UTF16LE)
+		s.sniffed = sniffedUTF16
 		return
 	case len(b) >= 4 && b[0] == 0 && b[1] == '<' && b[2] == 0:
 		s.convert(charset.UTF16BE)
+		s.sniffed = sniffedUTF16
 		return
 	}
 
@@ -46,16 +52,20 @@ func (s *Scanner) sniff() {
 	if b = s.buf[s.pos:s.end]; len(b) < 6 || !bytes.HasPrefix(b, []byte("<?xml")) || !isSpace(b[5]) {
 		return
 	}
-	for !bytes.Contains(s.buf[s.pos:s.end], []byte("?>")) && s.end-s.pos < 1024 && s.more() {
-	}
-	if s.err != nil {
-		return
-	}
-	decl := s.buf[s.pos:s.end]
-	if i := bytes.Index(decl, []byte("?>")); i >= 0 {
-		decl = decl[:i]
-	} else {
-		return
+	// The declaration is read to its end, however long, as the token it
+	// is will be, so that the encoding is the same however the input
+	// comes in: in view whole, or a piece at a time.
+	var decl []byte
+	for from := 0; ; {
+		b := s.buf[s.pos:s.end]
+		if i := bytes.Index(b[from:], []byte("?>")); i >= 0 {
+			decl = b[:from+i]
+			break
+		}
+		from = max(0, len(b)-1)
+		if !s.more() {
+			return
+		}
 	}
 	name := declaredEncoding(decl)
 	if len(name) == 0 {
@@ -75,6 +85,42 @@ func (s *Scanner) sniff() {
 	default:
 		s.convert(enc)
 	}
+}
+
+// What sniff found the input to be in before any XML declaration
+// (Scanner.sniffed), which declFlaws holds what the declaration names to.
+const (
+	sniffedNone  uint8 = iota // no byte order mark, not UTF-16
+	sniffedUTF8               // the byte order mark of UTF-8
+	sniffedUTF16              // UTF-16, by its byte order mark or its bytes
+)
+
+// encodingFlaw reports whether the encoding the XML declaration names
+// (name) is one the input is not in, by what sniff found: another than
+// UTF-8 after the byte order mark of UTF-8, another than UTF-16 in input
+// that is UTF-16, or UTF-16 in input that is not (which reads as ASCII).
+// A name charset does not know is ErrEncoding, at sniff. Input decoded on
+// the way in (Options.Decoded) is not looked at: the scanner does not see
+// its bytes.
+func (s *Scanner) encodingFlaw(name []byte) bool {
+	if len(name) == 0 || s.decoded {
+		return false
+	}
+	enc := charset.UTF8
+	if len(name) != 5 || !bytes.EqualFold(name, []byte("UTF-8")) { // the usual name: no lookup
+		var ok bool
+		if enc, ok = charset.Lookup(string(name)); !ok {
+			return false
+		}
+	}
+	utf16 := enc == charset.UTF16LE || enc == charset.UTF16BE
+	switch s.sniffed {
+	case sniffedUTF8:
+		return enc != charset.UTF8
+	case sniffedUTF16:
+		return !utf16
+	}
+	return utf16
 }
 
 func nonASCII(b []byte) bool {
