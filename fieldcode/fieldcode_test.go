@@ -84,7 +84,7 @@ func TestKindOfNumber(t *testing.T) {
 }
 
 func FuzzType(f *testing.F) {
-	for _, s := range []string{`INCLUDEPICTURE "a" \d`, `"a\\b"`, " \t", `"`, `\`, "DDE x"} {
+	for _, s := range []string{`INCLUDEPICTURE "a" \d`, `"a\\b"`, " \t", `"`, `\`, "DDE x", `HYPERLINK \l "a" "javascript:x"`, `HYPERLINK\o`} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, code string) {
@@ -96,13 +96,76 @@ func FuzzType(f *testing.F) {
 			t.Fatal("string and []byte differ")
 		}
 		_ = KindOf(typ)
+		// ScriptLink ends, the same for both forms, and only on HYPERLINK.
+		if link := ScriptLink(code); link != ScriptLink([]byte(code)) || link && typ != "HYPERLINK" {
+			t.Fatal("ScriptLink")
+		}
 	})
 }
 
 func TestKindString(t *testing.T) {
-	for k, want := range map[Kind]string{Other: "other", External: "external", Active: "active", Macro: "macro"} {
+	for k, want := range map[Kind]string{Other: "other", External: "external", Active: "active", Macro: "macro", Script: "script"} {
 		if got := k.String(); got != want {
 			t.Errorf("%d.String() = %q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestScriptAddress(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"javascript:alert(1)":  true,
+		"JavaScript:void(0)":   true,
+		"vbscript:MsgBox(1)":   true,
+		" \x01\tjavascript:x":  true,
+		"java\tscr\nipt:x":     true,
+		"javascript:":          true,
+		"javascript":           false,
+		"https://example.org/": false,
+		"#javascript:x":        false,
+		"x-javascript:x":       false,
+		"jscript:x":            false,
+		"":                     false,
+		"java script:x":        false,
+		"vb\u00a0script:x":     false,
+	} {
+		if got := ScriptAddress(addr); got != want {
+			t.Errorf("ScriptAddress(%q) = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+func TestScriptLink(t *testing.T) {
+	for _, c := range []struct {
+		code string
+		want bool
+	}{
+		{`HYPERLINK "javascript:alert(1)"`, true},
+		{` hyperlink "VBScript:MsgBox(1)" \o "Tip"`, true},
+		{`HYPERLINK javascript:alert(1)`, true},
+		{`HYPERLINK"javascript:x"`, true},
+		{`"HYPERLINK" "javascript:x"`, true},
+		{`HYPERLINK \h "javascript:x"`, true},                   // \h takes no argument
+		{`HYPERLINK \o "Tip" \t "_blank" "javascript:x"`, true}, // switches first
+		{`HYPERLINK\l "x" "javascript:x"`, true},
+		{`HYPERLINK "https://example.org/" \o "javascript:x"`, false},
+		{`HYPERLINK \o "javascript:x" "https://example.org/"`, false},
+		{`HYPERLINK \l "javascript:x"`, false}, // a place in the document
+		{`HYPERLINK \l"javascript:x"`, false},
+		{`HYPERLINK`, false},
+		{`HYPERLINK \o "tip"`, false},
+		{`HYPERLINKS "javascript:x"`, false},
+		{`INCLUDETEXT "javascript:x"`, false},
+		{`MACROBUTTON javascript:x`, false},
+		{`HYPERLINK "javascript:unclosed`, true},
+	} {
+		if got := ScriptLink(c.code); got != c.want {
+			t.Errorf("ScriptLink(%q) = %v, want %v", c.code, got, c.want)
+		}
+		if got := ScriptLink([]byte(c.code)); got != c.want {
+			t.Errorf("ScriptLink([]byte(%q)) = %v, want %v", c.code, got, c.want)
+		}
+		if KindOf(Type(c.code)) == Script {
+			t.Errorf("KindOf(Type(%q)) = Script", c.code)
 		}
 	}
 }

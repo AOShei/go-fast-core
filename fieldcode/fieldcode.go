@@ -82,6 +82,11 @@ const (
 	// input.active_content, as a field that runs a macro (go-fast-odf's
 	// kind for text:execute-macro, into which LibreOffice reads it).
 	Macro
+	// Script is a HYPERLINK field whose address runs a script when the
+	// link is followed, a javascript: or vbscript: address (ScriptLink).
+	// Raised as input.active_content. KindOf and KindOfNumber, which read
+	// only the type, never give it.
+	Script
 )
 
 // String returns the name of the kind.
@@ -93,6 +98,8 @@ func (k Kind) String() string {
 		return "active"
 	case Macro:
 		return "macro"
+	case Script:
+		return "script"
 	}
 	return "other"
 }
@@ -146,3 +153,83 @@ var known = func() (k [0x60]bool) {
 	}
 	return k
 }()
+
+// ScriptLink reports whether the field whose instruction is code is a
+// HYPERLINK field whose address runs a script when the link is followed
+// (ScriptAddress). The address is the field's first argument that is not
+// a switch or the argument of one (\l, the place in the target; \o, the
+// tip; \t, the target frame). An argument in quotes is the text between
+// them; one without ends at white space or a quote.
+func ScriptLink[T string | []byte](code T) bool {
+	if Type(code) != "HYPERLINK" {
+		return false
+	}
+	s := string(code)
+	_, i := argument(s, 0, true) // the type
+	for {
+		for i < len(s) && space(s[i]) {
+			i++
+		}
+		if i == len(s) {
+			return false
+		}
+		quoted := s[i] == '"'
+		var arg string
+		arg, i = argument(s, i, false)
+		if quoted || !strings.HasPrefix(arg, `\`) {
+			return ScriptAddress(arg)
+		}
+		switch strings.ToLower(arg) {
+		case `\l`, `\o`, `\t`:
+			_, i = argument(s, i, false)
+		}
+	}
+}
+
+// argument reads the word or quoted argument of s that starts at i, white
+// space before it passed over, and returns it and where it ends. A quoted
+// argument is the text between its quotes; a word ends at white space or
+// a quote, and the first word of an instruction (typ) at a backslash too,
+// as Type reads it.
+func argument(s string, i int, typ bool) (string, int) {
+	for i < len(s) && space(s[i]) {
+		i++
+	}
+	if i < len(s) && s[i] == '"' {
+		end := strings.IndexByte(s[i+1:], '"')
+		if end < 0 {
+			return s[i+1:], len(s)
+		}
+		return s[i+1 : i+1+end], i + 2 + end
+	}
+	j := i
+	for j < len(s) && !space(s[j]) && s[j] != '"' && !(typ && j > i && s[j] == '\\') {
+		j++
+	}
+	return s[i:j], j
+}
+
+// ScriptAddress reports whether a link's address runs a script when the
+// link is followed: its scheme is javascript or vbscript, in any case. As
+// browsers read an address (the WHATWG URL Standard), control characters
+// and spaces before it are passed over, and tabs and line breaks in it
+// are ignored. Only the start of the address is read.
+func ScriptAddress(addr string) bool {
+	i := 0
+	for i < len(addr) && addr[i] <= ' ' {
+		i++
+	}
+	var b [len("javascript:")]byte
+	n := 0
+	for ; i < len(addr) && n < len(b); i++ {
+		if c := addr[i]; c != '\t' && c != '\n' && c != '\r' {
+			b[n] = c
+			n++
+		}
+	}
+	return hasScheme(b[:n], "javascript:") || hasScheme(b[:n], "vbscript:")
+}
+
+func hasScheme(b []byte, scheme string) bool {
+	return len(b) >= len(scheme) && strings.EqualFold(string(b[:len(scheme)]), scheme)
+}
