@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("<a(p:x=\x7f1xmln:n:q\r\r\r=s\x00\rd\x10\"rn:(p:x=\x80\x00\x00\x00\"/>")
+byte('4')
+byte('\x1c')

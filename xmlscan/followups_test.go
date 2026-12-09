@@ -2,7 +2,6 @@ package xmlscan
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -134,6 +133,9 @@ func TestEndTagQNames(t *testing.T) {
 //     read a tag of any size from NewBytes.
 //   - A construct that ends the input exactly at the token limit is not
 //     larger than the limit, however the input comes in.
+//   - A construct longer than the limit is cut there, counted, and the
+//     scan reads on, the same however the input comes in: v0.6.2 ended
+//     the scan with ErrTokenTooLarge (the cases "past the limit").
 //   - Input converted from another encoding has its window bounded too,
 //     and offsets that start where its decoding starts, so that they do
 //     not depend on whether ASCII input in view whole is converted.
@@ -166,8 +168,11 @@ func TestReadTheSameEveryWay(t *testing.T) {
 		if got, err := dump(s); got != want || fmt.Sprint(err) != fmt.Sprint(wantErr) || s.Stats != whole.Stats {
 			t.Errorf("%s, a reader: %v %+v, whole: %v %+v", c.name, err, s.Stats, wantErr, whole.Stats)
 		}
-		if strings.Contains(c.name, "past the limit") && !errors.Is(wantErr, ErrTokenTooLarge) {
-			t.Errorf("%s: %v, want ErrTokenTooLarge", c.name, wantErr)
+		if strings.Contains(c.name, "past the limit") {
+			st := whole.Stats
+			if wantErr != nil || st.TagsCut+st.PIsCut+st.RefsCut != 1 || !strings.HasSuffix(want, "</r>") && !strings.HasSuffix(want, "</a>") {
+				t.Errorf("%s: %v %+v, want one cut and the scan read to the end:\n%s", c.name, wantErr, st, want)
+			}
 		}
 	}
 }

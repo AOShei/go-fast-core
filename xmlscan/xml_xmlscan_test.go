@@ -303,13 +303,21 @@ func TestXMLAttrsCut(t *testing.T) {
 	}
 }
 
+// TestXMLTokenTooLarge: a tag longer than MaxTokenBytes is cut there,
+// its value to what the bound leaves, counted in Stats.TagsCut, and the
+// scan reads on (v0.6.2 ended it with ErrTokenTooLarge).
 func TestXMLTokenTooLarge(t *testing.T) {
 	src := `<a x="` + strings.Repeat("v", 1000) + `"/>`
 	s := xNew(strings.NewReader(src), &Options{MaxTokenBytes: 256, BufferSize: 64})
-	for s.Next() != EOF {
+	var value int
+	for k := s.Next(); k != EOF; k = s.Next() {
+		if k == Start {
+			v, _ := s.Attr(NoSpace, "x")
+			value = len(v)
+		}
 	}
-	if s.Err() == nil {
-		t.Error("no error")
+	if s.Err() != nil || s.Stats.TagsCut != 1 || value != 256-3-len(`<a x="`) {
+		t.Errorf("%v %+v, value of %d bytes", s.Err(), s.Stats, value)
 	}
 }
 

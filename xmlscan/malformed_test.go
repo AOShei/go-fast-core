@@ -309,14 +309,20 @@ func TestMalformedMessage(t *testing.T) {
 // Recover, with Markup, with neither, with all three of Recover, Markup
 // and Spans, and with small bounds (MaxTokenBytes, MaxAttrs,
 // MaxValueBytes, MaxDepth with FlattenDeep), which cut the same however
-// the input comes in.
+// the input comes in; among them the least MaxTokenBytes and others
+// near it, so that tags, processing instructions, document type
+// declarations and references longer than the limit, cut there, are met
+// in most inputs.
 func FuzzMalformed(f *testing.F) {
 	for _, c := range malformedCases {
 		f.Add([]byte(c.in))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		for _, opts := range []Options{{}, {Recover: true}, {Markup: true}, {Recover: true, Markup: true, Spans: true},
-			{Markup: true, MaxTokenBytes: 48, MaxAttrs: 2, MaxValueBytes: 5, MaxDepth: 3, FlattenDeep: true}} {
+			{Markup: true, MaxTokenBytes: 48, MaxAttrs: 2, MaxValueBytes: 5, MaxDepth: 3, FlattenDeep: true},
+			{Recover: true, Markup: true, Spans: true, MaxTokenBytes: MinTokenBytes},
+			{MaxTokenBytes: 20, MaxValueBytes: 6, Spans: true},
+			{Recover: true, MaxTokenBytes: 27}} {
 			opts.Spaces = testSpaces
 			whole := NewBytes(data, &opts)
 			want, wantErr := dump(whole)
