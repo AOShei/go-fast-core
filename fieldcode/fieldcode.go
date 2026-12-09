@@ -89,6 +89,11 @@ const (
 	// input.active_content, as an ActiveX control (go-fast-rtf's kind
 	// for \objocx).
 	Control
+	// Print is a field that sends code to the printer when the document
+	// is printed (printer escape codes, or PostScript with \p): PRINT.
+	// Raised as input.active_content, as a "field that sends code to the
+	// printer"; its instruction, which holds the code, is its note.
+	Print
 	// Script is a HYPERLINK field whose address runs a script when the
 	// link is followed, a javascript: or vbscript: address (ScriptLink).
 	// Raised as input.active_content. KindOf and KindOfNumber, which read
@@ -107,6 +112,8 @@ func (k Kind) String() string {
 		return "macro"
 	case Control:
 		return "control"
+	case Print:
+		return "print"
 	case Script:
 		return "script"
 	}
@@ -124,6 +131,8 @@ func KindOf(typ string) Kind {
 		return Macro
 	case "CONTROL", "HTMLCONTROL":
 		return Control
+	case "PRINT":
+		return Print
 	}
 	return Other
 }
@@ -142,6 +151,8 @@ func KindOfNumber(flt byte) Kind {
 		return Macro
 	case 0x57, 0x5B: // CONTROL, HTMLCONTROL
 		return Control
+	case 0x30: // PRINT
+		return Print
 	}
 	return Other
 }
