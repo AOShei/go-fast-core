@@ -44,6 +44,15 @@ func (s *Scanner) sniffEncoding() {
 		s.pos = s.end
 		return
 	}
+	if s.eof && s.late == nil && encodingOpen(b) && (len(b) == 1 || b[0] == 0xEF) {
+		// So too at a clean end, which cuts short a byte order mark or
+		// the first code unit of UTF-16 (the rest is read as UTF-16):
+		// the bytes are part of the end, as the odd byte of UTF-16 is
+		// (unitReader), left out and counted in Repairs.
+		s.pos = s.end
+		s.Stats.Repairs++
+		return
+	}
 	switch {
 	case bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}):
 		s.pos += 3
@@ -212,9 +221,16 @@ func declaredEncoding(decl []byte) []byte {
 
 // convert puts a decoding reader between the input and the window. What
 // is already in the window is fed through it first. Offsets are then in
-// the decoded text.
+// the decoded text, from the offset in the input where it starts (after a
+// byte order mark): ASCII input has the same offsets converted or not, so
+// that they do not depend on whether sniff, which converts input that is
+// all ASCII and all in view only if it must, saw all of it.
 func (s *Scanner) convert(enc charset.Encoding) {
-	pending := append([]byte(nil), s.buf[s.pos:s.end]...)
+	rest := s.buf[s.pos:s.end]
+	if s.r == nil && s.data != nil {
+		rest = s.data[int(s.base-s.baseOffset)+s.pos:] // all of the input in memory
+	}
+	pending := append([]byte(nil), rest...)
 	var src io.Reader = bytes.NewReader(pending)
 	switch {
 	case s.r != nil && !s.eof:
@@ -225,11 +241,54 @@ func (s *Scanner) convert(enc charset.Encoding) {
 		// the decoder.
 		src, s.late = io.MultiReader(src, errorReader{s.late}), nil
 	}
+	if enc == charset.UTF16LE || enc == charset.UTF16BE {
+		src = &unitReader{r: src, s: s}
+	}
 	if !s.own {
 		s.buf, s.own = getWindow(DefaultBufferSize), true
+		if len(s.buf) > s.maxToken {
+			s.buf = s.buf[:s.maxToken:s.maxToken] // as Reset bounds a reader's
+		}
 	}
-	s.r, s.pos, s.end, s.base, s.eof = charset.NewReader(src, enc), 0, 0, s.baseOffset, false
+	s.r, s.pos, s.end, s.base, s.eof, s.data = charset.NewReader(src, enc), 0, 0, s.here(), false, nil
 	s.converted = true
+}
+
+// unitReader hands on UTF-16 a code unit at a time: an odd byte at the
+// end of the input is part of the end, which cuts its code unit short. At
+// a clean end it is left out, counted in Stats.Repairs, so that the input
+// ends before it, and what it cuts short is read as what the end cuts
+// short (README.md, "At the end of the input"): its completion may be any
+// character, markup's among them. Read as U+FFFD, it would be a character
+// that ends what comes before it. With a reader's error it is handed on,
+// and the decoder leaves out the character the error cuts short.
+type unitReader struct {
+	r    io.Reader
+	s    *Scanner
+	held [1]byte // the odd byte of the last read, handed on with the next
+	odd  bool
+}
+
+func (u *unitReader) Read(p []byte) (int, error) {
+	if len(p) < 2 {
+		return 0, io.ErrShortBuffer // charset.Reader asks for more
+	}
+	k := 0
+	if u.odd {
+		p[0], k = u.held[0], 1
+	}
+	n, err := u.r.Read(p[k:])
+	n += k
+	u.odd = false
+	switch {
+	case err == io.EOF && n%2 == 1:
+		n--
+		u.s.oddEnd = true // the odd byte at a clean end, left out (Next counts it)
+	case err == nil && n%2 == 1:
+		n--
+		u.held[0], u.odd = p[n], true
+	}
+	return n, err
 }
 
 // UTF8 returns the input as the scanner reads it: converted to UTF-8 from

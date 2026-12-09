@@ -68,23 +68,22 @@ var wellFormed = []struct {
 	name string
 	in   string
 	opts Options
-	unit int // the bytes of a code unit of the encoding: a clean end cuts none
 }{
 	{"prolog, text, references, sections", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE r SYSTEM \"r.dtd\">\n<!-- a comment - with dashes -->\n<?pi data ]]>?>\n" +
 		"<r xmlns=\"urn:a\" xmlns:p=\"urn:b\" a=\"1\" p:b=\"&#233;&amp;x\" c=\"]]>\">text &#233; &#xE9; &#0000065; &amp; &lt; \u00e9 ]] > ]]&gt;" +
-		"<![CDATA[ cdata ]] ]> ]]><p:c/><!-- c - d --><?q x?>&quot;&apos;</r>\n<!-- after --> <?after ]]>?>\n", Options{}, 0},
-	{"long names in references", "<r>&amp;&#x10FFFF;&#1114111;&#x00000000000041;" + strings.Repeat("&lt;", 20) + "</r>", Options{}, 0},
+		"<![CDATA[ cdata ]] ]> ]]><p:c/><!-- c - d --><?q x?>&quot;&apos;</r>\n<!-- after --> <?after ]]>?>\n", Options{}},
+	{"long names in references", "<r>&amp;&#x10FFFF;&#1114111;&#x00000000000041;" + strings.Repeat("&lt;", 20) + "</r>", Options{}},
 	{"entities resolved", "<r>&e;&long" + strings.Repeat("x", MaxEntityName-4) + ";&f;</r>", Options{Resolve: func(name []byte) ([]byte, Resolution) {
 		if string(name) == "f" {
 			return []byte("<b>&#65;</b>"), Expand
 		}
 		return []byte("x"), Insert
-	}, ExpansionLimit: -1}, 0},
-	{"internal subset", "<!DOCTYPE r [\n<!ELEMENT r ANY>\n<!ENTITY e \"x&#65;]]>\"> <!-- c - d --> <?p x?> <!ATTLIST r a CDATA '>'>\n]>\n<r>&#65;</r>", Options{Markup: true}, 0},
-	{"comments and sections around the root", "<!---->\n<r><![CDATA[]]><![CDATA[a]]]]><!---x-->\n</r>\n<!-- - -->", Options{Markup: true}, 0},
-	{"UTF-16", "\xFF\xFE" + utf16le("<?xml version=\"1.0\" encoding=\"UTF-16\"?><r a=\"&#65;\">&#233;<!-- - --></r>"), Options{}, 2},
-	{"UTF-16 without a byte order mark", utf16be("<r>&#65;</r>"), Options{}, 2},
-	{"byte order mark of UTF-8", "\xEF\xBB\xBF<r>\u00e9</r>", Options{}, 3},
+	}, ExpansionLimit: -1}},
+	{"internal subset", "<!DOCTYPE r [\n<!ELEMENT r ANY>\n<!ENTITY e \"x&#65;]]>\"> <!-- c - d --> <?p x?> <!ATTLIST r a CDATA '>'>\n]>\n<r>&#65;</r>", Options{Markup: true}},
+	{"comments and sections around the root", "<!---->\n<r><![CDATA[]]><![CDATA[a]]]]><!---x-->\n</r>\n<!-- - -->", Options{Markup: true}},
+	{"UTF-16", "\xFF\xFE" + utf16le("<?xml version=\"1.0\" encoding=\"UTF-16\"?><r a=\"&#65;\">&#233;<!-- - --></r>"), Options{}},
+	{"UTF-16 without a byte order mark", utf16be("<r>&#65;</r>"), Options{}},
+	{"byte order mark of UTF-8", "\xEF\xBB\xBF<r>\u00e9</r>", Options{}},
 }
 
 // TestMalformedCutAnywhere: XML that breaks no rule, cut anywhere, is
@@ -95,9 +94,9 @@ var wellFormed = []struct {
 // error), and the scanner reports what the end leaves open as it did
 // (ErrSyntax, or with Recover, Repairs). The one count the end may make
 // is RuleNoRoot, which is about the end: at a clean end before any
-// element. In UTF-16, a clean end inside a code unit leaves a byte the
-// decoder reads as U+FFFD, a character: what precedes it is not at the
-// end, and those cuts are left to an error.
+// element. In UTF-16, a clean end inside a code unit is the end too: the
+// odd byte is left out, counted in Repairs (unitReader), and what it cuts
+// short is read as the end leaves it.
 //
 // Where a reader's error ends the input, what is read does not depend on
 // how the reader divides it, nor on whether the error comes with the
@@ -117,7 +116,7 @@ func TestMalformedCutAnywhere(t *testing.T) {
 			}
 			for k := 0; k <= len(c.in); k++ {
 				first, firstWay := "", ""
-				endWays(t, []byte(c.in[:k]), &opts, c.unit == 0 || k%c.unit == 0, func(way string, s *Scanner) {
+				endWays(t, []byte(c.in[:k]), &opts, true, func(way string, s *Scanner) {
 					tokens, err := dump(s)
 					m := s.Stats.Malformed
 					if m[RuleNoRoot] > 0 && err == nil && !s.started {

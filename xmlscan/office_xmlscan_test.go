@@ -59,17 +59,51 @@ func dump(s *Scanner) (string, error) {
 
 // eachWay runs a scan of the same input through every way of feeding it:
 // all at once, and through readers that deliver it in small pieces into
-// small windows, which exercises refilling and chunking.
+// windows of as many bytes (newWindow), which exercises refilling and
+// chunking: constructs that do not fit are read again from their start in
+// a window grown for them, and text and comments are read in pieces.
 func eachWay(t *testing.T, input []byte, opts *Options, check func(name string, s *Scanner)) {
 	t.Helper()
 	check("bytes", NewBytes(input, opts))
 	for _, size := range []int{1, 2, 3, 7, 16, 64, 4096} {
-		o := Options{}
-		if opts != nil {
-			o = *opts
+		check(fmt.Sprintf("reader/%d", size), newWindow(&slowReader{data: input, step: size}, opts, size))
+	}
+}
+
+// newWindow returns a Scanner reading r into a window of size bytes. New
+// takes its window from the pool, whose smallest holds 4 KiB, whatever
+// Options.BufferSize asks for: a test of windows smaller than that gives
+// the scanner its own, which Reset keeps, as it keeps any window that
+// holds BufferSize bytes. (A window is never larger than MaxTokenBytes.)
+func newWindow(r io.Reader, opts *Options, size int) *Scanner {
+	o := Options{}
+	if opts != nil {
+		o = *opts
+	}
+	o.BufferSize = size
+	s := &Scanner{buf: make([]byte, size), own: true}
+	s.Reset(r, &o)
+	return s
+}
+
+// TestNewWindow: the windows of newWindow are as small as asked, so that
+// the tests that use it read the input in pieces as they say.
+func TestNewWindow(t *testing.T) {
+	for _, size := range []int{1, 2, 7, 64} {
+		s := newWindow(&slowReader{data: []byte("<r>" + strings.Repeat("x", 100) + "</r>"), step: size}, nil, size)
+		if len(s.buf) > max(size, 8) {
+			// Grown to 8 bytes at most to tell the encoding (sniff).
+			t.Fatalf("window of %d bytes, want %d", len(s.buf), size)
 		}
-		o.BufferSize = max(size, 4)
-		check(fmt.Sprintf("reader/%d", size), New(&slowReader{data: input, step: size}, &o))
+		texts := 0
+		for k := s.Next(); k != EOF; k = s.Next() {
+			if k == Text {
+				texts++
+			}
+		}
+		if size < 64 && texts < 2 {
+			t.Errorf("window of %d bytes: the text in %d piece", size, texts)
+		}
 	}
 }
 

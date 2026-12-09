@@ -91,21 +91,34 @@ func TestXMLLongTagSmallReads(t *testing.T) {
 }
 
 // Phase 5: an unclosed comment in the internal subset with no "]>" after
-// it ends at the end of the DOCTYPE's bounded window (the token limit),
-// counted as a repair, and the element after the window is read.
+// it runs to the end of the input, which ends the declaration there,
+// counted as a repair. With the token limit at 4 KiB the declaration is
+// cut there (Stats.DoctypesCut, a bound's cut): the Doctype token holds
+// its first 4 KiB, and the rest of it, the comment to the end of the input,
+// is passed over, as it is without the limit: the "<r>" in the comment is
+// not read as an element, nor the comment as text. (The input then has no
+// element, RuleNoRoot.)
 func TestXMLDoctypeUnclosedCommentAtWindow(t *testing.T) {
 	src := `<!DOCTYPE r [ <!-- ` + strings.Repeat("x", 8000) + `<r>Hello</r>`
-	s := xNew(strings.NewReader(src), &Options{MaxTokenBytes: 4096})
-	var doctype, start bool
-	for k := s.Next(); k != EOF; k = s.Next() {
-		doctype = doctype || k == Doctype
-		start = start || k == Start && string(s.Local()) == "r"
-	}
-	if s.Err() != nil {
-		t.Fatal(s.Err())
-	}
-	if !doctype || !start || s.Stats.Repairs == 0 {
-		t.Errorf("doctype %v, element r %v, repairs %d", doctype, start, s.Stats.Repairs)
+	for _, limit := range []int{0, 4096} {
+		eachWay(t, []byte(src), &Options{Markup: true, MaxTokenBytes: limit}, func(way string, s *Scanner) {
+			var kinds []Kind
+			var text int
+			for k := s.Next(); k != EOF; k = s.Next() {
+				kinds = append(kinds, k)
+				if k == Doctype {
+					text = len(s.Text())
+				}
+			}
+			cut, want := 0, len(src)-len("<!DOCTYPE")-len(">") // the last '>' taken as its end
+			if limit > 0 {
+				cut, want = 1, limit-len("<!DOCTYPE")
+			}
+			if s.Err() != nil || len(kinds) != 1 || kinds[0] != Doctype || text != want ||
+				s.Stats.Repairs != 1 || s.Stats.DoctypesCut != cut || s.Stats.Cuts() != cut || s.Stats.Malformed != (Malformed{RuleNoRoot: 1}) {
+				t.Errorf("limit %d, %s: %v, tokens %v, doctype of %d bytes (want %d), %+v", limit, way, s.Err(), kinds, text, want, s.Stats)
+			}
+		})
 	}
 }
 
