@@ -530,6 +530,7 @@ Code that more than one library needs lives here once, so that a fix is made onc
 | Option | |
 |---|---|
 | `Recover` | read on through damaged markup, counting each repair in `Stats.Repairs`: mismatched end tags, elements left open, a stray `<` or `&`, attributes without quotes or values, markup cut off at the end; elements deeper than `MaxDepth` read as part of their ancestor |
+| `FlattenDeep` | elements deeper than `MaxDepth` read as part of their ancestor (their tags passed over, their text kept) and counted in `Stats.Flattened`, and the scan read on, as `Recover` reads them, with nothing else of `Recover`: damaged markup still ends the scan, and input no deeper than `MaxDepth` reads the same with it as without it. Without it or `Recover`, such nesting ends the scan with `ErrDepth`, and what follows is not read |
 | `Markup` | comments, processing instructions and the document type declaration as tokens |
 | `Spans` | each token's offsets in the input (`Span`) |
 | `Resolve`, `ExpansionLimit`, `MaxEntityDepth` | general entities expanded, within bounds |

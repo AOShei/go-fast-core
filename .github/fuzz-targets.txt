@@ -28,6 +28,7 @@
 ./xmlscan FuzzXML
 ./xmlscan FuzzXMLScanner
 ./xmlscan FuzzSkip
+./xmlscan FuzzFlattenDeep
 ./cfb FuzzCFB
 ./cfb FuzzAppendLower
 ./vba FuzzProject

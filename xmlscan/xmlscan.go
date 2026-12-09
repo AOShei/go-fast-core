@@ -36,7 +36,8 @@
 //     without a value or quotes is read as far as it goes, and elements
 //     nested deeper than Options.MaxDepth are read as part of their
 //     ancestor (their tags passed over, their text kept); a prefix not
-//     declared is a namespace not known (SpaceUnknown).
+//     declared is a namespace not known (SpaceUnknown). Options.FlattenDeep
+//     reads elements nested too deep that way and nothing else.
 //   - Comments, processing instructions and the document type declaration
 //     are tokens with Options.Markup; otherwise they are passed over, and
 //     a document type declaration is accepted only if it declares nothing
@@ -110,8 +111,8 @@ var (
 	// ErrDTD: without Options.Markup, a document type declaration with an
 	// internal subset, after the root element has begun, or a second one.
 	ErrDTD = errors.New("xmlscan: a document type declaration with an internal subset, or out of place, is not accepted")
-	// ErrDepth: without Options.Recover, elements nested deeper than
-	// Options.MaxDepth.
+	// ErrDepth: without Options.Recover or Options.FlattenDeep, elements
+	// nested deeper than Options.MaxDepth.
 	ErrDepth = errors.New("xmlscan: elements nested too deeply")
 	// ErrTokenTooLarge: a tag, a processing instruction or the document
 	// type declaration is larger than Options.MaxTokenBytes.
@@ -146,8 +147,8 @@ type Options struct {
 	// Spaces maps namespace URIs to the caller's numbers. It is only read.
 	Spaces map[string]Space
 	// MaxDepth bounds element nesting. Deeper is ErrDepth, or, with
-	// Recover, an element read as part of its ancestor and counted in
-	// Stats.Flattened. Zero means DefaultMaxDepth.
+	// Recover or FlattenDeep, an element read as part of its ancestor and
+	// counted in Stats.Flattened. Zero means DefaultMaxDepth.
 	MaxDepth int
 	// MaxTokenBytes bounds the size of one tag, processing instruction or
 	// document type declaration. Zero means DefaultMaxTokenBytes.
@@ -183,6 +184,17 @@ type Options struct {
 	// package documentation), counting each repair in Stats.Repairs.
 	// Without it the first error ends the scan with ErrSyntax.
 	Recover bool
+	// FlattenDeep reads elements nested deeper than MaxDepth as Recover
+	// does, and changes nothing else: each is read as part of its
+	// ancestor (its tag passed over, its text kept) and counted in
+	// Stats.Flattened, and the scan reads on after it, where without it
+	// the scan ends with ErrDepth. Damaged markup still ends the scan with
+	// ErrSyntax, and input nested no deeper than MaxDepth is read the same
+	// with it as without it. Inside an element read as part of its
+	// ancestor, tags are checked for their syntax only: their names are
+	// not kept, so end tags are counted, not matched to their start tags,
+	// and prefixes are not looked up.
+	FlattenDeep bool
 	// Markup makes comments, processing instructions and the document
 	// type declaration tokens (Comment, PI, Doctype). Without it they are
 	// passed over, and a document type declaration is accepted only if it
@@ -368,6 +380,7 @@ type Scanner struct {
 	mode mode
 
 	recover    bool
+	flatten    bool // Options.FlattenDeep
 	tokens     bool // Options.Markup
 	spans      bool // Options.Spans
 	decoded    bool
@@ -575,7 +588,9 @@ func (s *Scanner) reset(opts *Options) {
 	s.maxValue = 0
 	s.spaces, s.resolve, s.baseOffset, s.interrupt = nil, nil, 0, nil
 	s.recover, s.tokens, s.decoded, s.spans, s.expLeft = false, false, false, false, 0
+	s.flatten = false
 	if opts != nil {
+		s.flatten = opts.FlattenDeep
 		s.spaces, s.resolve, s.baseOffset, s.interrupt = opts.Spaces, opts.Resolve, opts.BaseOffset, opts.Interrupt
 		s.recover, s.tokens, s.decoded, s.spans = opts.Recover, opts.Markup, opts.Decoded, opts.Spans
 		if opts.MaxDepth > 0 {
@@ -1809,7 +1824,7 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		}
 	}
 	if len(s.stack) >= s.maxDepth || s.over > 0 {
-		if !s.recover {
+		if !s.recover && !s.flatten {
 			s.fail(fmt.Errorf("%w (limit %d) at byte %d", ErrDepth, s.maxDepth, s.here()))
 			return failed
 		}
