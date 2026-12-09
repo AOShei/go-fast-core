@@ -93,6 +93,38 @@ func TestEndTagNames(t *testing.T) {
 	}
 }
 
+// TestEndTagQNames: an end tag's name is counted in RuleQName as a start
+// tag's is, where it is no qualified name: every tag is a place where the
+// file writes the name. The end tag of such an element is matched in
+// endTag, as for RuleName.
+func TestEndTagQNames(t *testing.T) {
+	long := strings.Repeat("n", MaxNameKept+10)
+	for _, c := range []struct {
+		name, in string
+		opts     Options
+		want     int
+	}{
+		{"fine", `<r xmlns:a="u"><a:b></a:b><a:c/></r>`, Options{}, 0},
+		{"a second colon", `<r xmlns:a="u"><a:b:c></a:b:c></r>`, Options{}, 2},
+		{"a colon at the end", `<r xmlns:a="u"><a:></a:></r>`, Options{}, 2},
+		{"a colon at the start", `<r><:a></:a></r>`, Options{}, 2},
+		{"a digit after the colon", `<r xmlns:a="u"><a:1></a:1></r>`, Options{}, 2},
+		{"beyond ASCII after the colon", "<r xmlns:a=\"u\"><a:\u00b7></a:\u00b7></r>", Options{}, 2},
+		{"white space after the name", `<r xmlns:a="u"><a:></a: ></r>`, Options{}, 2},
+		{"closes nothing", `<r></a:></r>`, Options{Recover: true}, 1},
+		{"read as part of its ancestor", `<r xmlns:a="u"><b><a:></a:></b></r>`, Options{MaxDepth: 2, FlattenDeep: true}, 2},
+		{"long name", `<r xmlns:a="u"><a:` + long + `:></a:` + long + `:></r>`, Options{}, 2},
+		{"empty-element tag", `<r xmlns:a="u"><a:/></r>`, Options{}, 1},
+	} {
+		eachWay(t, []byte(c.in), &c.opts, func(way string, s *Scanner) {
+			_, err := dump(s)
+			if err != nil || s.Stats.Malformed[RuleQName] != c.want {
+				t.Errorf("%s, %s: RuleQName %d, want %d (%v)", c.name, way, s.Stats.Malformed[RuleQName], c.want, err)
+			}
+		})
+	}
+}
+
 // TestReadTheSameEveryWay: what is read and counted does not depend on how
 // the input comes in (FuzzMalformed checks it on any input).
 //   - Without Recover, an unterminated comment or CDATA section is read

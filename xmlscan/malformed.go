@@ -168,6 +168,8 @@ func (s *Scanner) badElemQName() {
 		t.elemQ = true
 		t.qnames++
 		s.Stats.Malformed[RuleQName]++
+		// For push: its end tag is looked at in endTag.
+		s.namesHigh = true
 	}
 }
 
@@ -693,19 +695,26 @@ func (s *Scanner) attrFlaws(colon int) {
 
 // elemQName counts the name of an element, which holds a colon at colon,
 // if it is no qualified name, but for a second colon, which is counted as
-// the name is read.
-func (s *Scanner) elemQName(name []byte, colon int) {
+// the name is read. It reports whether it counted the name.
+func (s *Scanner) elemQName(name []byte, colon int) bool {
 	if qnameBad(name, colon) && bytes.IndexByte(name[colon+1:], ':') < 0 {
 		s.Stats.Malformed[RuleQName]++
+		return true
 	}
+	return false
 }
 
-// endName counts name, an end tag's, in RuleName where it holds a
-// character a name may not hold, or starts with one it may not start
-// with, as a start tag's name is counted.
+// endName counts name, an end tag's, as a start tag's name is counted: in
+// RuleName where it holds a character a name may not hold, or starts with
+// one it may not start with, and in RuleQName where it is no qualified
+// name (a colon at an end, a second colon, or one that what follows may
+// not start a name).
 func (s *Scanner) endName(name []byte) {
 	if asciiBad(name) || !validName(name) {
 		s.Stats.Malformed[RuleName]++
+	}
+	if c := bytes.IndexByte(name, ':'); c >= 0 && (qnameBad(name, c) || bytes.IndexByte(name[c+1:], ':') >= 0) {
+		s.Stats.Malformed[RuleQName]++
 	}
 }
 
