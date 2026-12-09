@@ -420,6 +420,7 @@ type Scanner struct {
 	sniffed    uint8       // what sniff found the input to be in (sniffedUTF8, ...)
 	tagc       tagCounts   // what the start tag being read breaks (malformed.go)
 	dt         doctypeScan // where the rest of a document type declaration cut is (modeDoctype)
+	oddName    bool        // with namesHigh, the end tag of the element push opens is looked at in endTag (push)
 	oddEnd     bool        // the input, UTF-16, ends in an odd byte, left out (unitReader): a repair, counted where the scan reaches the end
 	//lint:ignore U1000 read and written with the xmlscanpoison tag (poison.go)
 	poisoned int // with the xmlscanpoison tag: the window is overwritten up to here
@@ -2666,16 +2667,16 @@ var xmlnsPrefix = []byte("xmlns")
 // be "xmlns", the only way the tag can hold a namespace declaration.
 func (s *Scanner) push(name []byte, colon int, declares bool) {
 	full, fcolon := name, colon
-	// The end tag of an element whose name breaks a rule of names, or is
-	// longer than MaxNameKept, is looked at in endTag, where its own name
-	// is counted (endName): fullLen is -1, which no end tag matches in
-	// place, and its name as written is in raws, as that of an element
-	// whose name is mended; a name not mended is its kept bytes, not
-	// copied again. The usual tag pays no test for it: badElem sets
-	// namesHigh, and a long name is looked at where it is cut.
-	odd := false
+	// The end tag of an element whose name breaks a rule of names or of
+	// qualified names, or is longer than MaxNameKept, is looked at in
+	// endTag, where its own name is counted (endName): fullLen is -1,
+	// which no end tag matches in place, and its name as written is in
+	// raws, as that of an element whose name is mended; a name not
+	// mended is its kept bytes, not copied again. The usual tag pays no
+	// test for it: badElem and badElemQName set namesHigh, and oddName
+	// is set where a long name is cut and where elemQName counts.
 	if s.namesHigh {
-		odd = s.highNames(s.tag, name) || s.tagc.live && s.tagc.elem
+		s.oddName = s.highNames(s.tag, name) || s.tagc.live && (s.tagc.elem || s.tagc.elemQ)
 		full, fcolon = s.fixNames(name, colon)
 	}
 	flen := int32(len(full))
@@ -2690,7 +2691,7 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 		kept = kept[:n]
 		long = true
 		if s.namesHigh {
-			odd = true
+			s.oddName = true
 		} else {
 			s.raws = append(s.raws, rawName{int32(len(s.names)), int32(n), int32(len(name))})
 			flen = -1
@@ -2739,7 +2740,15 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 		// to start a name; else elemQName looks closer. The tag may end
 		// with the name, where Recover ends it at a "<" that follows.
 		if colon == 0 || colon+2 >= len(s.tag) || !asciiStarts[s.tag[colon+2]] {
-			s.elemQName(name, colon)
+			if s.elemQName(name, colon) {
+				// Its end tag is looked at in endTag, as for RuleName:
+				// the names of the tag are then to look at closer. Of a
+				// tag all ASCII, none is mended (attrFix).
+				s.oddName = true
+				if !s.namesHigh {
+					s.namesHigh, s.attrFix = true, s.attrFix[:0]
+				}
+			}
 		}
 	}
 	// A child usually has its parent's prefix. If this tag declared
@@ -2766,7 +2775,7 @@ resolved:
 			s.raws = append(s.raws, rawName{int32(len(s.names)), int32(len(raw)), int32(len(name))})
 			s.names = append(s.names, raw...)
 			e.fullLen = -1
-		} else if odd {
+		} else if s.oddName {
 			s.raws = append(s.raws, rawName{e.nameStart, e.nameLen, int32(len(name))})
 			e.fullLen = -1
 		}

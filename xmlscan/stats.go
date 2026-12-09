@@ -116,12 +116,14 @@ const (
 	// that repeats one before it, among those kept (MaxAttrs).
 	RuleDuplicateAttr
 	// RuleQName: a name that Namespaces in XML does not allow: an
-	// element's or an attribute's name with two colons, with nothing
+	// element's name, in its start tag and in its end tag, or an
+	// attribute's name with two colons, with nothing
 	// before or after its colon, or whose part after it does not start
 	// with a character a name may start with ("QName"); a colon in a
 	// processing instruction's target, or in the name of an entity or a
 	// notation a document type declaration declares ("No colons").
-	// Counted once for each name; the name is read as written.
+	// Counted once for each name, of a start tag and of an end tag each;
+	// the name is read as written.
 	RuleQName
 	// RuleNamespace: a prefix or a namespace declaration that Namespaces
 	// in XML does not allow, read past: a prefix not declared ("Prefix

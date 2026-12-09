@@ -84,7 +84,7 @@ var malformedCases = []struct {
 	{"same local name, other namespaces", `<a xmlns:p="urn:a" xmlns:q="urn:b" p:x="1" q:x="2" x="3"/>`, Options{},
 		`<a@0 p@2="urn:a" q@2="urn:b" x@3="1" x@4="2" x@0="3"> </a>`, nil},
 	{"names with a colon out of place", `<a:b:c xmlns:a="urn:a" xmlns:z="urn:b" :x="1" z::w="3"><:d/><?p:i?></a:b:c>`, Options{},
-		`<a:b:c@3 a@2="urn:a" z@2="urn:b" x@0="1" :w@4="3"> <:d@0> </:d> </a:b:c>`, map[Rule]int{RuleQName: 5}},
+		`<a:b:c@3 a@2="urn:a" z@2="urn:b" x@0="1" :w@4="3"> <:d@0> </:d> </a:b:c>`, map[Rule]int{RuleQName: 6}}, // the end tag </a:b:c> too
 	{"names whose part after the colon cannot start a name", "<a:1b xmlns:a=\"urn:a\" a:-c=\"\" a:\u00b7d=\"\" a:\u00e9=\"\"/>", Options{},
 		"<a:1b@3 a@2=\"urn:a\" -c@3=\"\" \u00b7d@3=\"\" \u00e9@3=\"\"> </a:1b>", map[Rule]int{RuleQName: 3}},
 	{"names with a colon in a document type declaration", `<!DOCTYPE a [<!ENTITY a:b "x"><!ENTITY % c:d "y"><!NOTATION n:m SYSTEM "u"><?p:i x?><!ELEMENT e:f ANY>]><a/>`, Options{Markup: true},
@@ -120,9 +120,9 @@ var malformedCases = []struct {
 	// The tag ends with the name: what follows the colon is looked for
 	// within it.
 	{"element name ending with its colon", `<a:></a:>`, Options{Recover: true},
-		`<a:@2> </a:>`, map[Rule]int{RuleQName: 1, RuleNamespace: 1}},
+		`<a:@2> </a:>`, map[Rule]int{RuleQName: 2, RuleNamespace: 1}}, // the end tag </a:> too
 	{"element name ending with its colon, declared", `<a: xmlns:a="u"></a:>`, Options{},
-		`<a:@2 a@2="u"> </a:>`, map[Rule]int{RuleQName: 1}},
+		`<a:@2 a@2="u"> </a:>`, map[Rule]int{RuleQName: 2}}, // the end tag </a:> too
 	{"tag ending with the name, at a \"<\"", `<a:<b/>`, Options{Recover: true},
 		`<a:@2> <b@0> </b> </a:>`, map[Rule]int{RuleQName: 1, RuleNamespace: 1}},
 	{"tag ending with an attribute's name, at a \"<\"", `<a b:<c/>`, Options{Recover: true},
