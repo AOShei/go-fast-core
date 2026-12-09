@@ -72,11 +72,33 @@ const (
 	Other Kind = iota
 	// External is a field that takes its result from a file or address
 	// outside the document: INCLUDEPICTURE, INCLUDETEXT, INCLUDE, LINK,
-	// IMPORT. Raised as input.external_reference.
+	// IMPORT; DATABASE, the result of a query of a database or another
+	// data source; RD, a file whose entries a table of contents or an
+	// index takes in. Raised as input.external_reference.
 	External
 	// Active is a field that asks another program for data: DDE,
 	// DDEAUTO. Raised as input.active_content.
 	Active
+	// Macro is a field that runs a macro when it is clicked:
+	// MACROBUTTON, whose instruction names the macro. Raised as
+	// input.active_content, as a field that runs a macro (go-fast-odf's
+	// kind for text:execute-macro, into which LibreOffice reads it).
+	Macro
+	// Control is a field that stands for an ActiveX control, whose
+	// result is the control's object: CONTROL, HTMLCONTROL. Raised as
+	// input.active_content, as an ActiveX control (go-fast-rtf's kind
+	// for \objocx).
+	Control
+	// Print is a field that sends code to the printer when the document
+	// is printed (printer escape codes, or PostScript with \p): PRINT.
+	// Raised as input.active_content, as a "field that sends code to the
+	// printer"; its instruction, which holds the code, is its note.
+	Print
+	// Script is a HYPERLINK field whose address runs a script when the
+	// link is followed, a javascript: or vbscript: address (ScriptLink).
+	// Raised as input.active_content. KindOf and KindOfNumber, which read
+	// only the type, never give it.
+	Script
 )
 
 // String returns the name of the kind.
@@ -86,6 +108,14 @@ func (k Kind) String() string {
 		return "external"
 	case Active:
 		return "active"
+	case Macro:
+		return "macro"
+	case Control:
+		return "control"
+	case Print:
+		return "print"
+	case Script:
+		return "script"
 	}
 	return "other"
 }
@@ -93,10 +123,16 @@ func (k Kind) String() string {
 // KindOf returns the kind of a field by its type, as Type returns it.
 func KindOf(typ string) Kind {
 	switch typ {
-	case "INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "LINK", "IMPORT":
+	case "INCLUDEPICTURE", "INCLUDETEXT", "INCLUDE", "LINK", "IMPORT", "DATABASE", "RD":
 		return External
 	case "DDE", "DDEAUTO":
 		return Active
+	case "MACROBUTTON":
+		return Macro
+	case "CONTROL", "HTMLCONTROL":
+		return Control
+	case "PRINT":
+		return Print
 	}
 	return Other
 }
@@ -111,6 +147,12 @@ func KindOfNumber(flt byte) Kind {
 		return External
 	case 0x2D, 0x2E: // DDE, DDEAUTO
 		return Active
+	case 0x33: // MACROBUTTON
+		return Macro
+	case 0x57, 0x5B: // CONTROL, HTMLCONTROL
+		return Control
+	case 0x30: // PRINT
+		return Print
 	}
 	return Other
 }
@@ -135,3 +177,83 @@ var known = func() (k [0x60]bool) {
 	}
 	return k
 }()
+
+// ScriptLink reports whether the field whose instruction is code is a
+// HYPERLINK field whose address runs a script when the link is followed
+// (ScriptAddress). The address is the field's first argument that is not
+// a switch or the argument of one (\l, the place in the target; \o, the
+// tip; \t, the target frame). An argument in quotes is the text between
+// them; one without ends at white space or a quote.
+func ScriptLink[T string | []byte](code T) bool {
+	if Type(code) != "HYPERLINK" {
+		return false
+	}
+	s := string(code)
+	_, i := argument(s, 0, true) // the type
+	for {
+		for i < len(s) && space(s[i]) {
+			i++
+		}
+		if i == len(s) {
+			return false
+		}
+		quoted := s[i] == '"'
+		var arg string
+		arg, i = argument(s, i, false)
+		if quoted || !strings.HasPrefix(arg, `\`) {
+			return ScriptAddress(arg)
+		}
+		switch strings.ToLower(arg) {
+		case `\l`, `\o`, `\t`:
+			_, i = argument(s, i, false)
+		}
+	}
+}
+
+// argument reads the word or quoted argument of s that starts at i, white
+// space before it passed over, and returns it and where it ends. A quoted
+// argument is the text between its quotes; a word ends at white space or
+// a quote, and the first word of an instruction (typ) at a backslash too,
+// as Type reads it.
+func argument(s string, i int, typ bool) (string, int) {
+	for i < len(s) && space(s[i]) {
+		i++
+	}
+	if i < len(s) && s[i] == '"' {
+		end := strings.IndexByte(s[i+1:], '"')
+		if end < 0 {
+			return s[i+1:], len(s)
+		}
+		return s[i+1 : i+1+end], i + 2 + end
+	}
+	j := i
+	for j < len(s) && !space(s[j]) && s[j] != '"' && !(typ && j > i && s[j] == '\\') {
+		j++
+	}
+	return s[i:j], j
+}
+
+// ScriptAddress reports whether a link's address runs a script when the
+// link is followed: its scheme is javascript or vbscript, in any case. As
+// browsers read an address (the WHATWG URL Standard), control characters
+// and spaces before it are passed over, and tabs and line breaks in it
+// are ignored. Only the start of the address is read.
+func ScriptAddress(addr string) bool {
+	i := 0
+	for i < len(addr) && addr[i] <= ' ' {
+		i++
+	}
+	var b [len("javascript:")]byte
+	n := 0
+	for ; i < len(addr) && n < len(b); i++ {
+		if c := addr[i]; c != '\t' && c != '\n' && c != '\r' {
+			b[n] = c
+			n++
+		}
+	}
+	return hasScheme(b[:n], "javascript:") || hasScheme(b[:n], "vbscript:")
+}
+
+func hasScheme(b []byte, scheme string) bool {
+	return len(b) >= len(scheme) && strings.EqualFold(string(b[:len(scheme)]), scheme)
+}
