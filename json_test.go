@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // The JSON the model writes by hand (json.go) is compared here with what
@@ -55,10 +56,214 @@ func refV2Form(b []byte) []byte {
 	return out
 }
 
-// refMarshal is json.Marshal, in the form AppendJSON writes.
+// refMarshal is json.Marshal, in the form AppendJSON writes, of v in the
+// order of the schema (inSchemaOrder).
 func refMarshal(v any) ([]byte, error) {
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(inSchemaOrder(v))
 	return refV2Form(b), err
+}
+
+// The fields of Block, Span and Part are declared in the order that makes
+// them smallest (TestModelLayout), and encoding/json writes the keys in
+// the order of the fields. AppendJSON writes them in the order of the
+// schema, the order these types had before (v0.6.5), so that a document's
+// JSON is the same bytes it was. The reference the tests compare with is
+// encoding/json's JSON of a copy of the value made of the mirrors below:
+// the same fields, with the same tags and types, declared in the order of
+// the schema (TestJSONMirror holds them to that), and of mirrors of the
+// types that hold them.
+
+// jsonDocument is Document, holding the mirrors of Part.
+type jsonDocument struct {
+	SchemaVersion string          `json:"schema_version"`
+	Source        Source          `json:"source"`
+	Metadata      Metadata        `json:"metadata,omitzero"`
+	Outline       []OutlineItem   `json:"outline,omitempty"`
+	Parts         []jsonPart      `json:"parts"`
+	Children      []*jsonDocument `json:"children,omitempty"`
+	Warnings      []Warning       `json:"warnings,omitempty"`
+}
+
+// jsonPart is Part in the order of the schema.
+type jsonPart struct {
+	Kind     PartKind    `json:"kind"`
+	Number   int         `json:"number"`
+	Name     string      `json:"name,omitempty"`
+	Path     string      `json:"path,omitempty"`
+	Width    float64     `json:"width,omitempty"`
+	Height   float64     `json:"height,omitempty"`
+	Display  Display     `json:"display,omitempty"`
+	Blocks   []jsonBlock `json:"blocks"`
+	Warnings []Warning   `json:"warnings,omitempty"`
+}
+
+// jsonBlock is Block in the order of the schema.
+type jsonBlock struct {
+	Kind      Kind              `json:"kind"`
+	Level     uint8             `json:"level,omitempty"`
+	Text      string            `json:"text,omitempty"`
+	Origin    Origin            `json:"origin,omitempty"`
+	Display   Display           `json:"display,omitempty"`
+	Continued bool              `json:"continued,omitempty"`
+	Ordered   bool              `json:"ordered,omitempty"`
+	Marker    string            `json:"marker,omitempty"`
+	Language  string            `json:"language,omitempty"`
+	Spans     []jsonSpan        `json:"spans,omitempty"`
+	Table     *Table            `json:"table,omitempty"`
+	Image     *Image            `json:"image,omitempty"`
+	Loc       Location          `json:"loc,omitzero"`
+	Attrs     map[string]string `json:"attrs,omitempty"`
+}
+
+// jsonSpan is Span in the order of the schema.
+type jsonSpan struct {
+	Start   int     `json:"start"`
+	End     int     `json:"end"`
+	Style   Style   `json:"style,omitempty"`
+	Href    string  `json:"href,omitempty"`
+	Anchor  string  `json:"anchor,omitempty"`
+	Display Display `json:"display,omitempty"`
+}
+
+// mirrors gives each type its mirror.
+var mirrors = map[reflect.Type]reflect.Type{
+	reflect.TypeFor[Document](): reflect.TypeFor[jsonDocument](),
+	reflect.TypeFor[Part]():     reflect.TypeFor[jsonPart](),
+	reflect.TypeFor[Block]():    reflect.TypeFor[jsonBlock](),
+	reflect.TypeFor[Span]():     reflect.TypeFor[jsonSpan](),
+}
+
+// mirrorType is t with each type of the model that has a mirror replaced
+// by its mirror, through pointers and slices.
+func mirrorType(t reflect.Type) reflect.Type {
+	if m, ok := mirrors[t]; ok {
+		return m
+	}
+	switch t.Kind() {
+	case reflect.Pointer:
+		if e := mirrorType(t.Elem()); e != t.Elem() {
+			return reflect.PointerTo(e)
+		}
+	case reflect.Slice:
+		if e := mirrorType(t.Elem()); e != t.Elem() {
+			return reflect.SliceOf(e)
+		}
+	}
+	return t
+}
+
+// inSchemaOrder returns v made of the mirrors: a copy where v holds a
+// type that has one, else v itself.
+func inSchemaOrder(v any) any {
+	if v == nil {
+		return nil
+	}
+	src := reflect.ValueOf(v)
+	return convertModel(src, mirrorType(src.Type()), map[uintptr]reflect.Value{}).Interface()
+}
+
+// convertModel copies src into a new value of type to, field by field by
+// name, where to is src's type with mirrors in it or the other way round.
+// A value of the same type is shared, not copied. nil stays nil, and a
+// document met again (a document among its own children) is the same
+// copy, so that encoding/json refuses the copy as it refuses the
+// original.
+func convertModel(src reflect.Value, to reflect.Type, seen map[uintptr]reflect.Value) reflect.Value {
+	if src.Type() == to {
+		return src
+	}
+	switch to.Kind() {
+	case reflect.Pointer:
+		if src.IsNil() {
+			return reflect.Zero(to)
+		}
+		if p, ok := seen[src.Pointer()]; ok {
+			return p
+		}
+		p := reflect.New(to.Elem())
+		seen[src.Pointer()] = p
+		p.Elem().Set(convertModel(src.Elem(), to.Elem(), seen))
+		return p
+	case reflect.Slice:
+		if src.IsNil() {
+			return reflect.Zero(to)
+		}
+		s := reflect.MakeSlice(to, src.Len(), src.Len())
+		for i := range src.Len() {
+			s.Index(i).Set(convertModel(src.Index(i), to.Elem(), seen))
+		}
+		return s
+	case reflect.Struct:
+		d := reflect.New(to).Elem()
+		for i := range to.NumField() {
+			f := to.Field(i)
+			d.Field(i).Set(convertModel(src.FieldByName(f.Name), f.Type, seen))
+		}
+		return d
+	}
+	panic("convertModel: no rule for " + src.Type().String() + " to " + to.String())
+}
+
+// TestJSONMirror: each mirror has the fields of the type it mirrors, no
+// more and no fewer, with the same names, tags and types (a mirror where
+// the type holds a type that has one), so that encoding/json writes for
+// it what it writes for the type in all but the order of the keys.
+func TestJSONMirror(t *testing.T) {
+	for typ, m := range mirrors {
+		if typ.NumField() != m.NumField() {
+			t.Errorf("%v has %d fields, its mirror %v %d", typ, typ.NumField(), m, m.NumField())
+		}
+		for i := range m.NumField() {
+			mf := m.Field(i)
+			f, ok := typ.FieldByName(mf.Name)
+			switch {
+			case !ok || len(f.Index) != 1:
+				t.Errorf("%v.%s: no such field in %v", m, mf.Name, typ)
+			case f.Tag != mf.Tag:
+				t.Errorf("%v.%s: tag %q, in %v %q", m, mf.Name, mf.Tag, typ, f.Tag)
+			case mirrorType(f.Type) != mf.Type:
+				t.Errorf("%v.%s: type %v, in %v %v", m, mf.Name, mf.Type, typ, f.Type)
+			case !f.IsExported() || !mf.IsExported():
+				t.Errorf("%v.%s: not exported", typ, mf.Name)
+			}
+		}
+	}
+	// A copy and a copy back give the value again.
+	d := fillDocument([]byte("mirror: a document with something in every field"))
+	back := convertModel(reflect.ValueOf(inSchemaOrder(d)), reflect.TypeOf(d), map[uintptr]reflect.Value{}).Interface()
+	if !reflect.DeepEqual(back, d) {
+		t.Errorf("a copy through the mirrors differs:\n%+v\n%+v", back, d)
+	}
+}
+
+// TestModelLayout: each type of the model is as small as its fields
+// allow, on every architecture: its size is the sum of theirs, rounded up
+// to its alignment, which declaring the fields in order of alignment,
+// largest first, gives. A field of one or two bytes put between two of
+// eight makes a Block, held by the hundred thousand, take a word more.
+func TestModelLayout(t *testing.T) {
+	for _, v := range []any{Document{}, Part{}, Block{}, Source{}, ChildPlace{}, Metadata{}, OutlineItem{},
+		Span{}, Table{}, CellDetail{}, Merge{}, Image{}, Location{}, Rect{}, Warning{}, DisplayCells{}} {
+		typ := reflect.TypeOf(v)
+		var sum uintptr
+		for i := range typ.NumField() {
+			sum += typ.Field(i).Type.Size()
+		}
+		least := (sum + uintptr(typ.Align()) - 1) / uintptr(typ.Align()) * uintptr(typ.Align())
+		if typ.Size() != least {
+			t.Errorf("%v is %d bytes; its fields need %d", typ, typ.Size(), least)
+		}
+	}
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		for _, c := range []struct {
+			typ  reflect.Type
+			size uintptr
+		}{{reflect.TypeFor[Block](), 256}, {reflect.TypeFor[Span](), 56}, {reflect.TypeFor[Part](), 112}, {reflect.TypeFor[Location](), 152}} {
+			if c.typ.Size() != c.size {
+				t.Errorf("%v is %d bytes, not %d", c.typ, c.typ.Size(), c.size)
+			}
+		}
+	}
 }
 
 // TestJSONNoMarshaler: encoding/json writes the model by reflection, as
@@ -89,14 +294,15 @@ var jsonCases = []JSONOptions{
 	{Prefix: "    "},
 }
 
-// refEncode writes v with a json.Encoder set as opts says, without the
-// newline Encode adds, in the form AppendJSON writes (refV2Form).
+// refEncode writes v in the order of the schema (inSchemaOrder) with a
+// json.Encoder set as opts says, without the newline Encode adds, in the
+// form AppendJSON writes (refV2Form).
 func refEncode(v any, opts JSONOptions) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(opts.EscapeHTML)
 	enc.SetIndent(opts.Prefix, opts.Indent)
-	if err := enc.Encode(v); err != nil {
+	if err := enc.Encode(inSchemaOrder(v)); err != nil {
 		return nil, err
 	}
 	return refV2Form(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
@@ -254,7 +460,7 @@ func (f *filler) time() time.Time {
 	return time.Date(0, 1, 1, 0, 0, 0, 0, time.FixedZone("", 23*3600+59*60))
 }
 
-var timeType, documentType = reflect.TypeFor[time.Time](), reflect.TypeFor[Document]()
+var timeType, documentType = reflect.TypeFor[time.Time](), reflect.TypeFor[jsonDocument]()
 
 func (f *filler) fill(v reflect.Value) {
 	if v.Type() == timeType {
@@ -395,8 +601,12 @@ func validish(d *Document, keepBad bool) {
 func fillDocument(data []byte) *Document {
 	f := &filler{data: data}
 	f.bad = f.byte()%8 == 0
-	d := new(Document)
-	f.fill(reflect.ValueOf(d).Elem())
+	// Filled in the order of the schema, as the fields were declared
+	// before Block, Span and Part were laid out for size: the same bytes
+	// give the same document as they did.
+	m := new(jsonDocument)
+	f.fill(reflect.ValueOf(m).Elem())
+	d := convertModel(reflect.ValueOf(m), reflect.TypeFor[*Document](), map[uintptr]reflect.Value{}).Interface().(*Document)
 	validish(d, f.bad)
 	return d
 }

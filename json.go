@@ -15,12 +15,15 @@ import (
 
 // The model's JSON is written by hand: the bytes are those encoding/json
 // in Go 1.27 writes for the same value (built on encoding/json/v2), on
-// every toolchain, with no reflection and no allocation per field.
+// every toolchain, with no reflection and no allocation per field, but
+// for the order of the keys of a part, a block and a span, which follows
+// the schema and not the fields (see AppendJSON).
 // TestJSONMatchesEncodingJSON and FuzzJSONMatchesEncodingJSON compare the
-// two on every type of the model; built with the first implementation of
-// encoding/json (Go 1.25 and 1.26), they set aside the two points where
-// it differs (see AppendJSON), which TestJSONInvalidUTF8 and
-// TestJSONDepth check.
+// two on every type of the model, through mirrors of Part, Block and Span
+// declared in the order of the schema (TestJSONMirror); built with the
+// first implementation of encoding/json (Go 1.25 and 1.26), they set
+// aside the two points where it differs (see AppendJSON), which
+// TestJSONInvalidUTF8 and TestJSONDepth check.
 
 // JSONOptions says how AppendJSON writes a value. The zero value, as a
 // nil *JSONOptions, writes it on one line with HTML characters as they
@@ -42,8 +45,8 @@ type JSONOptions struct {
 
 // AppendJSON appends the document's JSON to dst and returns the extended
 // buffer: the bytes encoding/json writes for d with the same options
-// (see JSONOptions), in less time and with no allocation once dst has
-// room. On error, which only a document encoding/json refuses gives (an
+// (see JSONOptions), but for the order of some keys (below), in less time
+// and with no allocation once dst has room. On error, which only a document encoding/json refuses gives (an
 // unset kind or severity, a number that is not finite, a time outside
 // the years 0 to 9999, a document among its own children, nesting
 // deeper than 10,000 objects and arrays), dst is returned as it was.
@@ -56,6 +59,13 @@ type JSONOptions struct {
 // AppendJSON writes U+FFFD itself, in UTF-8; and it writes objects and
 // arrays nested deeper than 10,000 levels on one line, which AppendJSON
 // refuses, as both implementations do where they indent.
+//
+// The keys of a part, a block and a span are written in the order of the
+// schema, the order the fields of Part, Block and Span were declared in
+// up to v0.6.5. Their fields are now declared in the order that makes
+// each as small as its fields allow, and encoding/json writes keys in the
+// order of the fields: for a document with parts, json.Marshal gives the
+// same keys and values in another order.
 //
 // The model has no MarshalJSON method: encoding/json checks again, byte
 // by byte, whatever a MarshalJSON returns, which would make json.Marshal
