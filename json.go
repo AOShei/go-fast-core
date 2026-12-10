@@ -1037,6 +1037,11 @@ func (w *jsonWriter) location(l *Location) {
 		w.int(int64(l.Page))
 		n++
 	}
+	if l.PageLabel != "" {
+		w.key(`"page_label":`, n == 0)
+		w.str(l.PageLabel)
+		n++
+	}
 	if l.Path != "" {
 		w.key(`"path":`, n == 0)
 		w.str(l.Path)

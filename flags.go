@@ -39,7 +39,7 @@ func AddRenderFlags(fs *flag.FlagSet) *RenderFlags {
 	fs.BoolVar(&f.partMarkers, "part-markers", false,
 		"in Markdown and text, put a line before each part saying which part it is")
 	fs.BoolVar(&f.locMarkers, "loc-markers", false,
-		"in Markdown and text, put a line before each block saying where it is in the source (its part, then page, box, cell range, member, byte offset and length, characters, anchor, as the JSON's loc gives them), so that a chunk keeps its citation")
+		"in Markdown and text, put a line before each block saying where it is in the source (its part, then page, page label, box, cell range, member, byte offset and length, characters, anchor, as the JSON's loc gives them), so that a chunk keeps its citation")
 	fs.Var(&f.exclude, "exclude-display",
 		"in Markdown and text, leave out what the file declares not displayed: all of it, or with =reasons only those reasons ("+strings.Join(displayNames[:], ", ")+"); JSON always has everything")
 	f.children.on = true
