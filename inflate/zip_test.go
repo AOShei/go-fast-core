@@ -3,8 +3,12 @@ package inflate
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"fmt"
 	"io"
+	"math/rand/v2"
+	"runtime"
+	"runtime/debug"
 	"testing"
 )
 
@@ -111,5 +115,61 @@ func TestDecompressorClose(t *testing.T) {
 		if n, err := rc.Read(make([]byte, 10)); n != 0 || err == nil {
 			t.Fatalf("a read after Close: %d, %v", n, err)
 		}
+	}
+}
+
+// A pooled buffer too small for a member is not given back in front of
+// the larger ones: once a small member has been read, the members larger
+// than it are read in one buffer, made once, and not each in a buffer of
+// its own. Up to v0.6.4 the small buffer was given back first, the pool
+// gave it again for the next member, and every larger member after it
+// had a new buffer, which the pool also kept: reading go-fast-ooxml's
+// large.pptx cost 2 MB and 3,010 allocations more (a buffer for each of
+// 3,010 parts) whenever a small buffer was first in the pool, as after
+// other files and a collection.
+func TestDecompressorBufferNotStuck(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector drops pooled items at random")
+	}
+	// No collection empties the pool, and one processor means one
+	// private slot in it, the first a Get looks in.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	deflate := func(data []byte) []byte {
+		var b bytes.Buffer
+		w, _ := flate.NewWriter(&b, flate.BestSpeed)
+		w.Write(data)
+		w.Close()
+		return b.Bytes()
+	}
+	noise := make([]byte, 256<<10)
+	r := rand.NewChaCha8([32]byte{8})
+	r.Read(noise)
+	small, large := deflate([]byte("<small/>")), deflate(noise)
+	out := make([]byte, 64<<10)
+	read := func(member []byte) {
+		rc := Decompressor(io.NewSectionReader(bytes.NewReader(member), 0, int64(len(member))))
+		for {
+			if _, err := rc.Read(out); err != nil {
+				break
+			}
+		}
+		rc.Close()
+	}
+	read(small)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const n = 20
+	for range n {
+		read(large)
+		read(small)
+	}
+	runtime.ReadMemStats(&after)
+	// One buffer for the large member, and what each reading needs of its
+	// own (the member, a Reader's state), far less than a buffer each.
+	got := after.TotalAlloc - before.TotalAlloc
+	t.Logf("%d bytes allocated reading a member of %d compressed bytes %d times, after a small one", got, len(large), n)
+	if got > 2*uint64(len(large)) {
+		t.Errorf("%d bytes allocated reading a member of %d compressed bytes %d times, after a small one: more than one buffer for it", got, len(large), n)
 	}
 }
