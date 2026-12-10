@@ -28,6 +28,11 @@ import (
 //go:noinline
 func (s *Scanner) overLimit() scanStatus {
 	b := s.buf[s.pos:s.end]
+	if s.mode == modeDoctype && (s.tokens || s.dt.grammar) {
+		// The rest of a declaration cut waits on a literal that what is
+		// in view does not decide: it is decided on what is.
+		return s.doctypeRest(true)
+	}
 	if s.mode != modeNormal || len(b) < len(doctypeOpen) {
 		return needMore
 	}

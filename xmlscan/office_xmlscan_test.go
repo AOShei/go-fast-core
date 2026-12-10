@@ -299,9 +299,8 @@ func TestMalformed(t *testing.T) {
 		{"entity expansion attack", `<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><lolz>&lol2;</lolz>`, ErrDTD},
 		{"internal subset after external DTD", `<!DOCTYPE a SYSTEM "a.dtd" [<!ENTITY e "x">]><a>&e;</a>`, ErrDTD},
 		{"empty internal subset", `<!DOCTYPE a []><a/>`, ErrDTD},
-		{"second doctype", `<!DOCTYPE a><!DOCTYPE a><a/>`, ErrDTD},
-		{"doctype in the root", `<a><!DOCTYPE a></a>`, ErrDTD},
-		{"doctype after the root", `<a/><!DOCTYPE a>`, ErrDTD},
+		// A declaration out of place is passed over and read on after:
+		// TestDoctypeOutOfPlaceWithoutMarkup.
 		{"unterminated doctype", `<!DOCTYPE a <a/>`, ErrSyntax},
 		{"doctype at end of input", `<!DOCTYPE a "x>`, ErrSyntax},
 		{"unsupported encoding", `<?xml version="1.0" encoding="EBCDIC"?><a/>`, ErrEncoding},

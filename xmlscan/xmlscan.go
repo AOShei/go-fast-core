@@ -114,8 +114,10 @@ const (
 var (
 	ErrSyntax = errors.New("xmlscan: malformed XML")
 	// ErrDTD: without Options.Markup, a document type declaration with an
-	// internal subset, after the root element has begun, or a second one.
-	ErrDTD = errors.New("xmlscan: a document type declaration with an internal subset, or out of place, is not accepted")
+	// internal subset before the root element, the first one. One after
+	// the root element has begun or after another is passed over and
+	// counted (RuleDoctype, Stats.InternalSubsets).
+	ErrDTD = errors.New("xmlscan: a document type declaration with an internal subset is not accepted")
 	// ErrDepth: without Options.Recover or Options.FlattenDeep, elements
 	// nested deeper than Options.MaxDepth.
 	ErrDepth = errors.New("xmlscan: elements nested too deeply")
@@ -302,6 +304,17 @@ type Stats struct {
 	// its end as one that fits is (an internal subset is ErrDTD), and
 	// what it breaks is not looked at.
 	DoctypesCut int
+	// InternalSubsets counts the document type declarations with an
+	// internal subset that the scanner without Options.Markup passed
+	// over: one out of place, after the root element has begun or after
+	// another, which is read to its end by the grammar of declarations,
+	// as with Markup, and counted in Malformed (RuleDoctype). Nothing it
+	// declares is read: a reference to an entity it declares is kept as
+	// written and counted as one to an entity not declared (RuleEntity).
+	// Of one cut at MaxTokenBytes, the subset is seen where it starts.
+	// InternalSubsetMessage words the count. (Before the root element,
+	// the first declaration with an internal subset is ErrDTD.)
+	InternalSubsets int
 	// TagsCut counts tags longer than Options.MaxTokenBytes whose reading
 	// the bound changes. Of a start tag, the element's name and attributes
 	// are kept as far as MaxTokenBytes holds them, white space between them
@@ -1161,7 +1174,7 @@ func (s *Scanner) Next() Kind {
 			case modeCDATA:
 				status = s.cdata()
 			case modeDoctype:
-				status = s.doctypeRest()
+				status = s.doctypeRest(false)
 			case modeTag:
 				status = s.tagRest()
 			case modeEndTag:
@@ -1256,9 +1269,10 @@ func (s *Scanner) unterminatedMode() bool {
 		return false
 	case modeDoctype:
 		s.mode = modeNormal
-		if !s.tokens {
+		if !s.tokens && !s.dt.grammar {
 			// Passed over, as one that fits and runs to the end is
-			// kept as text: a repair.
+			// kept as text: a repair. One out of place is ended as
+			// with Markup.
 			s.repairAt(s.ct.start, "unexpected end of input")
 			return false
 		}
@@ -1865,10 +1879,10 @@ func (s *Scanner) markup() scanStatus {
 			if cut {
 				win = b[:s.maxToken]
 			}
-			n, repaired := doctypeEnd(win, s.cleanEnd() && !cut)
+			n, repaired := doctypeEnd(win, s.cleanEnd() && !cut, cut)
 			if n < 0 {
 				if cut {
-					return s.doctypeCut(win)
+					return s.doctypeCut(win, true)
 				}
 				return needMore
 			}
@@ -1911,16 +1925,16 @@ func (s *Scanner) markupShort(b []byte) scanStatus {
 	return s.stray()
 }
 
-// doctype passes over a document type declaration that declares nothing,
-// when the declaration is not a token: one before the root element, the
-// only one, with no internal subset. It names the root element and perhaps
-// an external DTD, which is never fetched, so passing over it changes
-// nothing that is read. Any other is ErrDTD: an internal subset is where
-// entities are declared. b starts at "<!DOCTYPE".
+// doctype passes over a document type declaration when it is not a
+// token. The first one, before the root element, with no internal subset,
+// names the root element and perhaps an external DTD, which is never
+// fetched, so passing over it changes nothing that is read; one with an
+// internal subset is ErrDTD: the subset is where entities are declared,
+// and a reader that reads on reads with Markup. One out of place is
+// passed over by doctypeOutOfPlace. b starts at "<!DOCTYPE".
 func (s *Scanner) doctype(b []byte) scanStatus {
 	if s.started || s.doctyped {
-		s.fail(fmt.Errorf("%w (at byte %d)", ErrDTD, s.here()))
-		return failed
+		return s.doctypeOutOfPlace(b)
 	}
 	var quote byte
 	for i := len(doctypeOpen); i < len(b); i++ {
@@ -1950,6 +1964,41 @@ func (s *Scanner) doctype(b []byte) scanStatus {
 	return needMore
 }
 
+// doctypeOutOfPlace passes over a document type declaration out of place,
+// when it is not a token: after the root element has begun or after
+// another. It is read to its end as with Markup (doctypeEnd), counted as
+// one out of place (RuleDoctype) with what else it breaks, and in
+// Stats.InternalSubsets when it has an internal subset, whose
+// declarations are not read; one that does not end in its first
+// MaxTokenBytes bytes is passed over to its end as with Markup
+// (doctypeCut). b starts at "<!DOCTYPE".
+func (s *Scanner) doctypeOutOfPlace(b []byte) scanStatus {
+	cut := len(b) >= s.maxToken
+	win := b
+	if cut {
+		win = b[:s.maxToken]
+	}
+	n, repaired := doctypeEnd(win, s.cleanEnd() && !cut, cut)
+	if n < 0 {
+		if cut {
+			return s.doctypeCut(win, false)
+		}
+		return needMore
+	}
+	if repaired {
+		s.Stats.Repairs++ // and not looked at again (RuleDoctypeSyntax)
+	} else {
+		s.doctypeFlaws(b[:n])
+	}
+	s.Stats.Malformed[RuleDoctype]++
+	if InternalSubset(b[len(doctypeOpen):n]) {
+		s.Stats.InternalSubsets++
+	}
+	s.doctyped = true
+	s.pos += n
+	return skipped
+}
+
 // doctypeCut emits the Doctype token of a declaration that does not end in
 // win, the window at the token limit (Options.MaxTokenBytes): it holds
 // what is in win, to a character's start, and the rest is passed over to
@@ -1957,9 +2006,11 @@ func (s *Scanner) doctype(b []byte) scanStatus {
 // cut, counted in Stats.DoctypesCut, not read as text. What a declaration
 // cut breaks is not looked at, but for the characters XML does not allow
 // in what the token holds: its syntax cannot be told from a part of it.
-func (s *Scanner) doctypeCut(win []byte) scanStatus {
-	s.dt = doctypeScan{}
-	n, done := s.dt.step(win[len(doctypeOpen):], false)
+// Not token: a declaration out of place without Markup
+// (doctypeOutOfPlace), passed over the same, and no token.
+func (s *Scanner) doctypeCut(win []byte, token bool) scanStatus {
+	s.dt = doctypeScan{grammar: !token}
+	n, done := s.dt.step(win[len(doctypeOpen):], false, true)
 	if done {
 		// doctypeEnd and step end a declaration alike: not met.
 		return needMore
@@ -1973,6 +2024,12 @@ func (s *Scanner) doctypeCut(win []byte) scanStatus {
 	m[RuleChar] += nonchars(win, n) + controls(win[:n])
 	s.Stats.DoctypesCut++
 	s.doctyped = true
+	if !token {
+		s.noteSubset()
+		s.pos += n
+		s.mode = modeDoctype
+		return skipped
+	}
 	s.tokStart = s.here()
 	s.text = win[len(doctypeOpen):n]
 	s.pos += n
@@ -1983,19 +2040,23 @@ func (s *Scanner) doctypeCut(win []byte) scanStatus {
 }
 
 // doctypeRest passes over the rest of a document type declaration cut
-// (doctypeCut, or without Markup doctypePlainCut), to its end.
-func (s *Scanner) doctypeRest() scanStatus {
-	if !s.tokens {
+// (doctypeCut, or without Markup doctypePlainCut), to its end. full: the
+// window is full at the token limit and the input goes on (overLimit).
+func (s *Scanner) doctypeRest(full bool) scanStatus {
+	if !s.tokens && !s.dt.grammar {
 		return s.doctypePlainRest()
 	}
-	n, done := s.dt.step(s.buf[s.pos:s.end], s.cleanEnd())
+	n, done := s.dt.step(s.buf[s.pos:s.end], s.cleanEnd(), full)
 	s.pos += n
+	s.noteSubset()
 	if done {
 		s.mode = modeNormal
 		return skipped
 	}
-	if s.pos < s.end {
-		return needMore // what is left may start a "-->", "?>" or "<!--"
+	if s.pos < s.end && (!full || n == 0) {
+		// What is left may start a "-->", "?>" or "<!--", or is a
+		// literal that what is in view does not decide.
+		return needMore
 	}
 	return skipped
 }
@@ -2007,24 +2068,37 @@ func (s *Scanner) doctypeRest() scanStatus {
 type doctypeScan struct {
 	depth int
 	in    byte
+
+	grammar bool // passed over out of place without Markup (doctypeOutOfPlace)
+	subset  bool // an internal subset has started
+	counted bool // and is counted in Stats.InternalSubsets
+}
+
+// noteSubset counts in Stats.InternalSubsets the internal subset of a
+// declaration out of place, passed over without Markup, once it starts.
+func (s *Scanner) noteSubset() {
+	if d := &s.dt; d.grammar && d.subset && !d.counted {
+		d.counted = true
+		s.Stats.InternalSubsets++
+	}
 }
 
 // step scans b, the declaration from where the scan is, and reports how
 // many bytes it took and whether the declaration ends there: after its
 // '>', or before a '<' that starts no comment or processing instruction
-// outside the internal subset, or in a literal there, which cuts it off
-// as doctypeEnd cuts it off. Unless final, it takes none of the last bytes
-// that may start a "-->", a "?>" or a "<!--" more bytes complete.
-func (d *doctypeScan) step(b []byte, final bool) (n int, done bool) {
+// outside the internal subset and outside a literal, or where a literal
+// there ends it (outerLiteral), as doctypeEnd ends it. Unless final, it
+// takes none of the last bytes that may start a "-->", a "?>" or a "<!--"
+// more bytes complete; unless final or full (the window is full at the
+// token limit), it takes nothing of a literal outside the internal subset
+// that what is in view does not decide.
+func (d *doctypeScan) step(b []byte, final, full bool) (n int, done bool) {
 	for i := 0; i < len(b); i++ {
 		c := b[i]
 		switch d.in {
 		case '"', '\'':
-			switch {
-			case c == d.in:
+			if c == d.in {
 				d.in = 0
-			case c == '<' && d.depth == 0:
-				return i, true
 			}
 		case '-':
 			if c == '-' {
@@ -2049,7 +2123,20 @@ func (d *doctypeScan) step(b []byte, final bool) (n int, done bool) {
 		default:
 			switch c {
 			case '"', '\'':
-				d.in = c
+				if d.depth > 0 {
+					d.in = c
+					break
+				}
+				switch n, how := outerLiteral(b[i:], final, full); how {
+				case literalMore:
+					return i, false
+				case literalEnds:
+					return i + n, true
+				case literalWhole:
+					i += n - 1
+				default: // literalOpen
+					d.in = c
+				}
 			case '<':
 				if i+3 >= len(b) && !final {
 					return i, false
@@ -2065,6 +2152,7 @@ func (d *doctypeScan) step(b []byte, final bool) (n int, done bool) {
 					return i, true
 				}
 			case '[':
+				d.subset = true
 				d.depth++
 			case ']':
 				if d.depth > 0 {
@@ -2080,20 +2168,89 @@ func (d *doctypeScan) step(b []byte, final bool) (n int, done bool) {
 	return len(b), false
 }
 
+// How outerLiteral reads a literal.
+const (
+	literalWhole = iota // to its closing quote, as the grammar reads it
+	literalEnds         // a quote left open: the declaration ends in it
+	literalOpen         // not closed in view, and read on to its quote
+	literalMore         // what is in view does not decide: more is needed
+)
+
+// outerLiteral reads a quoted literal outside the internal subset of a
+// document type declaration (a system or public identifier), b from its
+// opening quote, and returns how (literalWhole, literalEnds, literalOpen,
+// literalMore) and how many bytes it takes. final: no more input will
+// come; full: no more will come into view (the window is full at the
+// token limit).
+//
+// A literal holds anything but its quote, '<', '>', '[', ']' and the
+// other quote among them, and is read to its closing quote, as the
+// grammar reads it. A '<' in it may also be the sign of a quote left
+// open, the declaration running into the document's first tag
+// (`SYSTEM "a.dtd><r>`): a literal that holds a '<' is read to its
+// closing quote when what follows it is what the grammar allows after a
+// literal: a '>', a '[', or white space and then one of those or another
+// quote (the system identifier after a public one). When what follows it
+// is something else, or the input ends with the literal open, its quote
+// is taken to be left open, and the declaration ends at the first '>' in
+// the literal before the '<', or else before the '<'. What decides it
+// must be in view: when the window is full at the token limit before
+// it is, the literal is read to its closing quote.
+func outerLiteral(b []byte, final, full bool) (n, how int) {
+	q := b[0]
+	lit := b[1:]
+	j := bytes.IndexByte(lit, q)
+	if j >= 0 {
+		lit = lit[:j]
+	}
+	lt := bytes.IndexByte(lit, '<')
+	switch {
+	case lt < 0 && j >= 0:
+		return j + 2, literalWhole
+	case lt < 0 && (final || full):
+		return 0, literalOpen
+	case lt < 0:
+		return 0, literalMore
+	}
+	if j >= 0 {
+		after := j + 2
+		k := after
+		for k < len(b) && isSpace(b[k]) {
+			k++
+		}
+		switch {
+		case k < len(b):
+			if c := b[k]; c == '>' || c == '[' || k > after && (c == '"' || c == '\'') {
+				return after, literalWhole
+			}
+		case full && !final:
+			return after, literalWhole
+		case !final:
+			return 0, literalMore
+		}
+	} else if full && !final {
+		return 0, literalOpen
+	} else if !final {
+		return 0, literalMore
+	}
+	if gt := bytes.IndexByte(lit[:lt], '>'); gt >= 0 {
+		return 1 + gt + 1, literalEnds
+	}
+	return 1 + lt, literalEnds
+}
+
 // doctypeEnd returns the length of the document type declaration at the
 // start of b, or -1 if it does not end in b. Quoted strings, comments and
-// processing instructions in its internal subset may hold '>'.
-//
-// Outside the internal subset a literal (a public or system identifier)
-// holds no '<': one that runs into a '<' lacks its closing quote, and the
-// declaration ends at the first '>' after the quote, or else before the
-// '<'; repaired reports that.
+// processing instructions in its internal subset may hold '>'; a literal
+// outside it is read by outerLiteral, and one whose quote is left open
+// ends it, which repaired reports. final: no more input will come; full:
+// no more will come into view.
 //
 // Inside the internal subset, a comment, processing instruction or
-// literal that is not closed in b when final (no more input will come)
-// ends at the subset's "]>" after it when there is one, else at the end
-// of b; repaired reports that too, and the document after it is read.
-func doctypeEnd(b []byte, final bool) (n int, repaired bool) {
+// literal that is not closed in b when final ends at the subset's "]>"
+// after it when there is one, else at the end of b; repaired reports
+// that too, and the document after it is read.
+func doctypeEnd(b []byte, final, full bool) (n int, repaired bool) {
 	depth := 0
 	unclosed := func(i int) (int, bool) {
 		if !final {
@@ -2109,19 +2266,19 @@ func doctypeEnd(b []byte, final bool) (n int, repaired bool) {
 	for i := len(doctypeOpen); i < len(b); i++ {
 		switch c := b[i]; c {
 		case '"', '\'':
-			j := bytes.IndexByte(b[i+1:], c)
 			if depth == 0 {
-				lit := b[i+1:]
-				if j >= 0 {
-					lit = lit[:j]
+				switch n, how := outerLiteral(b[i:], final, full); how {
+				case literalWhole:
+					i += n - 1
+					continue
+				case literalEnds:
+					return i + n, true
+				case literalMore:
+					return -1, false
 				}
-				if lt := bytes.IndexByte(lit, '<'); lt >= 0 {
-					if gt := bytes.IndexByte(lit[:lt], '>'); gt >= 0 {
-						return i + 1 + gt + 1, true
-					}
-					return i + 1 + lt, true
-				}
+				return unclosed(i)
 			}
+			j := bytes.IndexByte(b[i+1:], c)
 			if j < 0 {
 				return unclosed(i)
 			}

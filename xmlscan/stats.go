@@ -201,9 +201,9 @@ const (
 	// at the very start of the input.
 	RuleDeclaration
 	// RuleDoctype: a document type declaration not written "<!DOCTYPE"
-	// in capitals, or, with Options.Markup, one after the root element
-	// has begun or after another (without Markup those end the scan with
-	// ErrDTD).
+	// in capitals, or one after the root element has begun or after
+	// another, passed over (without Options.Markup) or a token (with
+	// it).
 	RuleDoctype
 	// RuleDeclarationSyntax: an XML declaration at the start of the input
 	// not written as XML writes one ("XMLDecl"): a version "1." and

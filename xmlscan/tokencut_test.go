@@ -135,7 +135,7 @@ func TestTokenCut(t *testing.T) {
 		{"document type declaration, a token", `<!DOCTYPE r SYSTEM "` + v + `"><r>t</r>`, Options{Markup: true},
 			fmt.Sprintf("<!%q> <r> Text\"t\" </r>", ` r SYSTEM "`+v[:limit-len(`<!DOCTYPE r SYSTEM "`)]), "tags 0, PIs 0, doctypes 1, references 0", ""},
 		{"internal subset past the bound, not a token", `<!DOCTYPE r SYSTEM "` + v + `" [<!ENTITY a "b">]><r/>`, Options{},
-			``, "tags 0, PIs 0, doctypes 1, references 0", "xmlscan: a document type declaration with an internal subset, or out of place, is not accepted (at byte 0)"},
+			``, "tags 0, PIs 0, doctypes 1, references 0", "xmlscan: a document type declaration with an internal subset is not accepted (at byte 0)"},
 		{"character reference", `<r>&#` + strings.Repeat("0", 100) + `65;after</r>`, Options{},
 			`<r> Text"&#` + strings.Repeat("0", 100) + `65;after" </r>`, "tags 0, PIs 0, doctypes 0, references 1", ""},
 		{"entity reference in a window shorter than its name", `<r>&` + strings.Repeat("e", 63) + `;after</r>`, Options{Recover: true},
@@ -433,6 +433,9 @@ func FuzzTokenCut(f *testing.F) {
 	f.Add([]byte(`<r><a x="1" big="`+strings.Repeat("v", 40)+`" y="2">after</a></r>`), uint8(4), uint8(0))
 	f.Add([]byte(`<r><?p `+strings.Repeat("x", 40)+`?>&#`+strings.Repeat("0", 40)+`65;</r>`), uint8(2), uint8(2))
 	f.Add([]byte(`<!DOCTYPE r SYSTEM "`+strings.Repeat("z", 40)+`"><r><a`+strings.Repeat(" ", 40)+`/></r>`), uint8(9), uint8(1))
+	for i, src := range doctypeLiteralSeeds() {
+		f.Add([]byte(src), uint8(i), uint8(i&3)) // with Markup and without, with Recover and without
+	}
 	f.Fuzz(func(t *testing.T, data []byte, limit, flags uint8) {
 		opts := Options{Recover: flags&1 != 0, Markup: flags&2 != 0, Spaces: testSpaces}
 		small := opts

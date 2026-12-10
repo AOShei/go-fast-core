@@ -317,6 +317,9 @@ func FuzzMalformed(f *testing.F) {
 	for _, c := range malformedCases {
 		f.Add([]byte(c.in))
 	}
+	for _, src := range doctypeLiteralSeeds() {
+		f.Add([]byte(src))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		for _, opts := range []Options{{}, {Recover: true}, {Markup: true}, {Recover: true, Markup: true, Spans: true},
 			{Markup: true, MaxTokenBytes: 48, MaxAttrs: 2, MaxValueBytes: 5, MaxDepth: 3, FlattenDeep: true},

@@ -44,3 +44,5 @@
 ./fieldcode FuzzType
 ./oleobject FuzzObject
 ./numbering FuzzNumbering
+./opc FuzzOwnParts
+./opc FuzzOpen
