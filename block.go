@@ -268,13 +268,20 @@ const (
 	// source it links to (a Visio data recordset), a table in the stored
 	// part.
 	StoredLinkedData = "linked_data"
+	// StoredMaster: the content of a presentation's master, layout or
+	// master page that no slide or page uses (a template's): its text,
+	// pictures and tables as a slide that used it would be given them,
+	// with the master's or layout's name in Attrs[AttrName], in the stored
+	// part, where the actions of its shapes are StoredMacro. What a master
+	// puts on a slide that uses it is given on that slide, not stored.
+	StoredMaster = "master"
 )
 
 var storedKindNames = []string{
 	StoredPivotCache, StoredDefinedName, StoredDocumentVariable, StoredCustomXML,
 	StoredFieldCode, StoredMacro, StoredMarkupComment, StoredFormField, StoredAfterEnd,
 	StoredManifestItem, StoredStylesheet, StoredCustomProperty, StoredStructuredData,
-	StoredBuildingBlock, StoredElementData, StoredShapeData, StoredLinkedData,
+	StoredBuildingBlock, StoredElementData, StoredShapeData, StoredLinkedData, StoredMaster,
 }
 
 // StoredKindNames returns every value of Attrs[AttrStored], for a command
