@@ -35,16 +35,18 @@ import "slices"
 // horizontal line, LibreOffice's Horizontal Line paragraph style). It is a
 // boundary a chunker can split on. It has no text and is never Continued.
 type Block struct {
+	// The fields of one or two bytes come first, together in eight bytes,
+	// so that a Block is no larger than its fields need (TestModelLayout).
+	// AppendJSON writes the keys in the order of the schema, not in this
+	// one: kind, level, text, origin, display, continued, ordered, marker,
+	// then the rest as declared.
+
 	// Kind is what the block is; it decides which other fields mean
 	// something (the table above).
 	Kind Kind `json:"kind"`
 	// Level is a heading's level, or the nesting depth of a list item or
 	// quote; other kinds do not use it.
 	Level uint8 `json:"level,omitempty"`
-	// Text is the block's text, following the package's text conventions.
-	// It is empty only for a table or a thematic break, and for an image
-	// with no alternative text.
-	Text string `json:"text,omitempty"`
 
 	// Origin says whether the block's kind, level and boundaries are
 	// declared by the source or were inferred by the extractor. It does
@@ -76,7 +78,13 @@ type Block struct {
 	Continued bool `json:"continued,omitempty"`
 
 	// Ordered applies to list items.
-	//
+	Ordered bool `json:"ordered,omitempty"`
+
+	// Text is the block's text, following the package's text conventions.
+	// It is empty only for a table or a thematic break, and for an image
+	// with no alternative text.
+	Text string `json:"text,omitempty"`
+
 	// Marker is the label a reader sees in front of the block, as it
 	// appeared, when the source provides or defines one: the label of a
 	// list item ("3.", "(a)", "4.2.1"), the number of a numbered heading
@@ -89,8 +97,7 @@ type Block struct {
 	// after it (in Markdown, as `\tag*` inside a LaTeX display, else on the
 	// line after); a block run on to the one before it has none of its
 	// own. Code, tables, images and breaks take none.
-	Ordered bool   `json:"ordered,omitempty"`
-	Marker  string `json:"marker,omitempty"`
+	Marker string `json:"marker,omitempty"`
 
 	// Language is the language a code block is written in, as the source
 	// names it or as its format is ("json", "css", "vba", "javascript"):
@@ -438,9 +445,13 @@ type Rect struct {
 //
 //	text.encode("utf-8")[start:end].decode("utf-8")
 type Span struct {
+	// Style comes after the strings, next to Display, so that a Span is
+	// no larger than its fields need (TestModelLayout). AppendJSON writes
+	// the keys in the order of the schema, not in this one: start, end,
+	// style, href, anchor, display.
+
 	Start int    `json:"start"`
 	End   int    `json:"end"`
-	Style Style  `json:"style,omitempty"`
 	Href  string `json:"href,omitempty"`
 	// Anchor is an identifier the source gives this range inside the
 	// block (an HTML id on an element in a paragraph, where the block's
@@ -448,6 +459,7 @@ type Span struct {
 	// part's Path and "#" the anchor) lands on its place. Spans are given
 	// when Options.Spans asks for them, as links are.
 	Anchor string `json:"anchor,omitempty"`
+	Style  Style  `json:"style,omitempty"`
 	// Display gives the reasons declared for this range when they apply to
 	// only part of the block. Every reason here is also in Block.Display.
 	Display Display `json:"display,omitempty"`

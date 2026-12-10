@@ -235,9 +235,18 @@ type OutlineItem struct {
 // A part is self-contained: a worker can fill one without touching any
 // shared state, and a part handed on by itself carries its own warnings.
 type Part struct {
+	// Kind and Display come first, together in one word, so that a Part
+	// is no larger than its fields need (TestModelLayout). AppendJSON
+	// writes the keys in the order of the schema, not in this one: kind,
+	// number, name, path, width, height, display, blocks, warnings.
+
 	// Kind is the kind of unit: page, slide, sheet, chapter, message,
 	// body or stored.
 	Kind PartKind `json:"kind"`
+	// Display gives the reasons the file declares for the whole part: a
+	// hidden sheet or slide. Every block of the part carries the same
+	// reasons (Finish copies them).
+	Display Display `json:"display,omitempty"`
 	// Number is the 1-based ordinal of this part in the source.
 	Number int `json:"number"`
 	// Name is what people call the part: the sheet name, slide title,
@@ -257,10 +266,6 @@ type Part struct {
 	// UserUnit are applied, in points. Zero when the part has no geometry.
 	Width  float64 `json:"width,omitempty"`
 	Height float64 `json:"height,omitempty"`
-	// Display gives the reasons the file declares for the whole part: a
-	// hidden sheet or slide. Every block of the part carries the same
-	// reasons (Finish copies them).
-	Display Display `json:"display,omitempty"`
 	// Blocks are the part's content in reading order. Never nil once
 	// Finish has been called.
 	Blocks []Block `json:"blocks"`
