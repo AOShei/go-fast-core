@@ -365,13 +365,15 @@ type Location struct {
 	Page int `json:"page,omitempty"`
 	// PageLabel is the page the file says the block is on, by the label
 	// a reader cites it by ("xii", "47", "A-3"): an e-book's page-break
-	// marker or page list, which names the pages of a printed edition.
-	// It is given only where the file states it, as the file writes it;
-	// a page the file does not label has none, and an extractor never
-	// numbers pages itself. It is not Page, which counts the pages of the
-	// file's own last layout: a block may have either, or both. A format
-	// with a part per page gives the page's label as the part's Name
-	// (PDF's page labels), not here.
+	// marker or page list, which names the pages of a printed edition, or
+	// a PDF's page labels. It is given only where the file states it, as
+	// the file writes it; a page the file does not label has none, and an
+	// extractor never numbers pages itself. It is not Page, which counts
+	// the pages of the file's own last layout: a block may have either, or
+	// both. A format with a part per page gives it on every place on a
+	// labelled page (each block, table row and attached file), and the
+	// part's Name may give it too (PDF: where it is not the page's
+	// number).
 	PageLabel string `json:"page_label,omitempty"`
 	// Path is the member of a package the offsets are in (a ZIP member
 	// such as "word/footnotes.xml", a stream of a compound file), where it

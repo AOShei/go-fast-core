@@ -4,7 +4,7 @@ The module version is the Go module's tag. The schema version is the `schema_ver
 
 ## Unreleased
 
-- README, "How each format maps": the epub and html rows name `Loc.PageLabel`, which go-fast-html fills from an EPUB's page list and the page-break markers of EPUB chapters and HTML pages (go-fast-html #112). Documentation only.
+- **Documentation.** README, "How each format maps": the epub and html rows name `Loc.PageLabel`, which go-fast-html fills from an EPUB's page list and the page-break markers of EPUB chapters and HTML pages (go-fast-html #112), and the pdf row names it too: go-fast-pdf gives a labelled page's label on every block, table row and attached file of the page, and still as the part's `Name` where the label is not the page's number (go-fast-pdf #182). The doc of `Location.PageLabel` and the README's `Loc` paragraph said that a format with a part per page gives the label as the part's `Name`, "not here" (v0.6.5); they now say it gives it on every place on a labelled page, and that the part's `Name` may give it too. No code changes.
 
 ## v0.6.5 (schema 0.4)
 
