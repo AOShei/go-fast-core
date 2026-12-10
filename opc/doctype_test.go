@@ -138,6 +138,21 @@ func TestDoctypeDeclaringNothing(t *testing.T) {
 	if n, m := p.Doctypes(), p.Malformed(); n != 0 || m.Total() != 0 {
 		t.Errorf("%d declarations, %s", n, m.Message())
 	}
+
+	p = open(t, zipOf(t,
+		zm{name: "[Content_Types].xml", body: `<!DOCTYPE Types SYSTEM "a<b>" [<!ENTITY e "<]>">]>` + types},
+		zm{name: "_rels/.rels", body: `<!DOCTYPE Relationships PUBLIC "-//a//b" 'c<d>' [<!-- <]> -->]>` + rels},
+	), noLimits)
+	got, err = p.Rels("")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Rels, with an internal subset: %+v, %v", got, err)
+	}
+	if p.ContentType("a.xml") != "application/xml" {
+		t.Errorf("content types not read, with an internal subset")
+	}
+	if n, m := p.Doctypes(), p.Malformed(); n != 2 || m.Total() != 0 {
+		t.Errorf("with an internal subset: %d declarations, %s", n, m.Message())
+	}
 }
 
 // TestSetDoctypesFunc: the function is given what was counted so far at
@@ -445,12 +460,12 @@ func FuzzOpen(f *testing.F) {
 	})
 }
 
-// TestDoctypeLiteralWithLessThan: a declaration that declares nothing
-// and whose system identifier holds a '<', which XML allows, is passed
-// over as before. The scanner with Markup would end it before the '<',
-// taking it for the sign of a quote left open, and read the rest of it
-// as markup: the package reads with Markup only a part the scanner
-// stopped at without it.
+// TestDoctypeLiteralWithLessThan: a declaration whose system identifier
+// holds a '<', which XML allows, is read to its end: passed over as
+// before when it declares nothing, and read with Markup when it has an
+// internal subset, as the grammar reads it. Up to v0.6.3 the scanner
+// with Markup ended it before the '<', taking it for the sign of a quote
+// left open, and read the rest of it as markup.
 func TestDoctypeLiteralWithLessThan(t *testing.T) {
 	p := open(t, zipOf(t,
 		zm{name: "[Content_Types].xml", body: `<!DOCTYPE Types SYSTEM "a<b>">` + types},
@@ -465,5 +480,20 @@ func TestDoctypeLiteralWithLessThan(t *testing.T) {
 	}
 	if n, m := p.Doctypes(), p.Malformed(); n != 0 || m.Total() != 0 {
 		t.Errorf("%d declarations, %s", n, m.Message())
+	}
+
+	p = open(t, zipOf(t,
+		zm{name: "[Content_Types].xml", body: `<!DOCTYPE Types SYSTEM "a<b>" [<!ENTITY e "<]>">]>` + types},
+		zm{name: "_rels/.rels", body: `<!DOCTYPE Relationships PUBLIC "-//a//b" 'c<d>' [<!-- <]> -->]>` + rels},
+	), noLimits)
+	got, err = p.Rels("")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Rels, with an internal subset: %+v, %v", got, err)
+	}
+	if p.ContentType("a.xml") != "application/xml" {
+		t.Errorf("content types not read, with an internal subset")
+	}
+	if n, m := p.Doctypes(), p.Malformed(); n != 2 || m.Total() != 0 {
+		t.Errorf("with an internal subset: %d declarations, %s", n, m.Message())
 	}
 }

@@ -110,10 +110,13 @@ type chunks struct {
 	quit chan struct{}
 	done chan struct{}
 
-	cur chunk
-	off int
-	err error // what comes once the current chunk is used up
+	cur   chunk
+	off   int
+	err   error // what comes once the current chunk is used up
+	taken int64 // the bytes taken from the budget
 }
+
+func (c *chunks) charged() int64 { return c.taken }
 
 // read reads one chunk from the part into buf.
 func read(rc io.Reader, buf []byte) chunk {
@@ -162,6 +165,7 @@ func (c *chunks) next() {
 	}
 	c.off = 0
 	if n := len(c.cur.b); n > 0 {
+		c.taken += int64(n)
 		if left := c.p.budget.Add(-int64(n)); left < 0 {
 			c.cur.b = c.cur.b[:max(int64(n)+left, 0)]
 			c.cur.err = ErrBudget

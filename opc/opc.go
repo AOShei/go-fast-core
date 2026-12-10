@@ -680,6 +680,28 @@ func (p *Package) Refund(n int64) {
 	}
 }
 
+// Charged returns the bytes a reading of a part has taken from its
+// package's decompression budget so far: what the budget lost to it,
+// counting a read or a chunk the budget had no room for all of in full,
+// so that Refund(Charged(c)) puts the budget back as it was before the
+// reading. c is a reader that Open, OpenPart or Chunks returned, or a
+// closer that Scan, ScanPart or ScanChunks returned; Charged is 0 for
+// anything else. A reader that stops a reading to read the part again
+// (go-fast-ooxml with Markup, at xmlscan.ErrDTD) gives back what the
+// reading that stopped was charged, so that the part is charged once.
+// Chunks charges a chunk when the reading takes it, not as each byte is
+// read. Charged is called from the goroutine that reads, or after it.
+func Charged(c io.Closer) int64 {
+	if r, ok := c.(charger); ok {
+		return r.charged()
+	}
+	return 0
+}
+
+// charger is a reading that counts what it charges: budgetReader, chunks,
+// and released, which asks its reader.
+type charger interface{ charged() int64 }
+
 // Open returns a reader for a part's decompressed content. Every byte read
 // is charged to the package's budget, and a read that goes over it fails
 // with ErrBudget, so no part can expand without bound however small it is
@@ -757,17 +779,19 @@ func (r *piecesReader) Close() error {
 }
 
 type budgetReader struct {
-	rc      io.ReadCloser
-	p       *Package
-	charged int64 // the bytes taken from the budget
+	rc    io.ReadCloser
+	p     *Package
+	taken int64 // the bytes taken from the budget
 }
+
+func (b *budgetReader) charged() int64 { return b.taken }
 
 // Read hands on what the budget has room for and no more: where a part
 // is cut by the budget does not depend on how much each read asks for.
 func (b *budgetReader) Read(buf []byte) (int, error) {
 	n, err := b.rc.Read(buf)
 	if n > 0 {
-		b.charged += int64(n)
+		b.taken += int64(n)
 		if left := b.p.budget.Add(-int64(n)); left < 0 {
 			return max(n+int(max(left, -int64(n))), 0), ErrBudget
 		}
@@ -794,6 +818,8 @@ type released struct {
 	io.Closer
 	s *xmlscan.Scanner
 }
+
+func (r released) charged() int64 { return Charged(r.Closer) }
 
 func (r released) Close() error {
 	r.s.Release()
@@ -843,10 +869,10 @@ const (
 // The package reads its own parts, the table of content types and the
 // relationships parts, without Markup (scanOptions), as it always has:
 // the scanner passes over comments, processing instructions and a
-// document type declaration that declares nothing itself, and stops at
-// one that declares anything, with xmlscan.ErrDTD: one with an internal
-// subset, one inside the root element or a second one. A part it stops at
-// so is read again, from its start, with Markup (markupOptions), where
+// document type declaration that declares nothing itself, or one out of
+// place (inside the root element or a second one), and stops at the first
+// one before the root element when it has an internal subset, with
+// xmlscan.ErrDTD. A part it stops at so is read again, from its start, with Markup (markupOptions), where
 // such a declaration is a token that next passes over, as it passes over
 // a comment, and what follows it is read. Passed over, a declaration is
 // not acted on: nothing it declares is read, no entity is expanded but
@@ -854,17 +880,19 @@ const (
 // an entity it declares is kept as written and counted as one to an
 // entity not declared (xmlscan.RuleEntity), one out of place is counted
 // as such (xmlscan.RuleDoctype), in Malformed, and one with an internal
-// subset is counted in Doctypes. The bytes of the reading that stopped
+// subset is counted in Doctypes (of a reading without Markup, as the
+// scanner counts it in Stats.InternalSubsets). The bytes of the reading that stopped
 // are given back to the budget: the part is charged once, for the
 // reading that is kept.
 //
 // A part the scanner does not stop at so is read as before, by the same
-// reading (TestOwnPartsReadAsBefore): Markup would read some of them
-// otherwise. Outside the internal subset, the scanner with Markup takes a
-// '<' in a quoted literal for the sign of a quote left open, and ends the
-// declaration before it, so that a declaration that declares nothing and
-// whose system identifier holds a '<' (`<!DOCTYPE Types SYSTEM "a<b>">`)
-// would be cut there and the rest of it read as markup.
+// reading (TestOwnPartsReadAsBefore). Read with Markup throughout, every
+// part with no declaration, or with one written as XML writes it, would
+// be read the same too, but not every part with a declaration that is
+// not (xmlscan.RuleDoctypeSyntax): the scanner finds the end of such a
+// declaration otherwise with Markup, which reads it by the grammar of
+// declarations, and some that were read past would stop the part (42
+// readings of fuzz corpus inputs).
 var (
 	scanOptions = &xmlscan.Options{Spaces: map[string]xmlscan.Space{
 		ContentTypesNS:  spaceTypes,
@@ -920,11 +948,14 @@ func (p *Package) readOwn(name string, s *xmlscan.Scanner, again bool, start, re
 				start()
 			}
 		}
+		// Without Markup, a declaration out of place is passed over and
+		// counted by the scanner.
+		doctypes += s.Stats.InternalSubsets
 		scanErr = s.Err()
 		s.Release()
 		rc.Close()
 		if again && opts == scanOptions && errors.Is(scanErr, xmlscan.ErrDTD) {
-			p.Refund(rc.(*budgetReader).charged)
+			p.Refund(Charged(rc))
 			opts = markupOptions
 			restart()
 			continue

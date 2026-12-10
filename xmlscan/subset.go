@@ -4,9 +4,11 @@ import "strconv"
 
 // A reader that scans with Options.Markup and passes over the Doctype
 // token, as it passes over a comment, reads on after a document type
-// declaration that the scanner without Markup stops at (ErrDTD): one
-// with an internal subset, one inside the root element or a second one.
-// Nothing the declaration declares is read: Resolve stays nil, so no
+// declaration that the scanner without Markup stops at (ErrDTD): the
+// first, before the root element, with an internal subset. One out of
+// place, inside the root element or after another, the scanner without
+// Markup passes over itself, and counts in Stats.InternalSubsets when it
+// has an internal subset. Nothing the declaration declares is read: Resolve stays nil, so no
 // entity is expanded but the five of XML and nothing is fetched; a
 // reference to an entity it declares is kept as written and counted as
 // one to an entity not declared (RuleEntity), and one out of place is
@@ -16,7 +18,8 @@ import "strconv"
 // InternalSubset reports whether d, what a document type declaration
 // holds between "<!DOCTYPE" and its final ">" (Scanner.Text of a Doctype
 // token), has an internal subset: a "[" outside the quotes of its
-// external identifier, as the scanner tells one without Markup (ErrDTD).
+// external identifier, as the scanner tells one without Markup (ErrDTD,
+// or Stats.InternalSubsets).
 func InternalSubset(d []byte) bool {
 	var quote byte
 	for _, c := range d {
