@@ -435,6 +435,7 @@ func (v *validator) table(t *Table, bp string) {
 // negative.
 func (v *validator) location(lp string, l *Location) {
 	v.text(lp+".range", l.Range)
+	v.words(lp+".page_label", l.PageLabel)
 	v.text(lp+".path", l.Path)
 	v.text(lp+".anchor", l.Anchor)
 	v.text(lp+".element", l.Element)

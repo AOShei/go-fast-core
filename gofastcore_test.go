@@ -699,6 +699,47 @@ func TestAnchorAndNoteAttributes(t *testing.T) {
 	}
 }
 
+// A page label is written in JSON as page_label, after page, left out
+// when empty, read back, and checked as text to be read.
+func TestPageLabel(t *testing.T) {
+	d := New("epub")
+	d.Parts = []Part{{Kind: PartChapter, Number: 1, Blocks: []Block{
+		{Kind: KindParagraph, Text: "Preface.", Loc: Location{PageLabel: "xii", Offset: 120, Length: 8}},
+		{Kind: KindParagraph, Text: "Laid out.", Loc: Location{Page: 3, PageLabel: "1"}},
+		{Kind: KindParagraph, Text: "No label.", Loc: Location{Offset: 200, Length: 9}},
+	}}}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := d.AppendJSON(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		`"loc":{"page_label":"xii","offset":120,"length":8}`,
+		`"loc":{"page":3,"page_label":"1"}`,
+		`"loc":{"offset":200,"length":9}`,
+	} {
+		if !strings.Contains(string(data), s) {
+			t.Errorf("JSON lacks %s: %s", s, data)
+		}
+	}
+	back := new(Document)
+	if err := json.Unmarshal(data, back); err != nil || !reflect.DeepEqual(back, d) {
+		t.Errorf("round trip changed the document (%v)", err)
+	}
+	d.Parts[0].Blocks[0].Loc.PageLabel = "x\x00ii"
+	if d.Validate() == nil {
+		t.Error("a page label with a control character was accepted")
+	}
+	d.Parts[0].Blocks[0].Loc.PageLabel = "xii"
+	d.Parts[0].Blocks = append(d.Parts[0].Blocks, Block{Kind: KindTable,
+		Table: &Table{Rows: [][]string{{"a"}}, RowLocs: []Location{{PageLabel: "bad\x01"}}}})
+	if d.Validate() == nil {
+		t.Error("a row's page label with a control character was accepted")
+	}
+}
+
 func TestSharedCodesAreDistinct(t *testing.T) {
 	codes := []string{
 		WarnPartFailed, WarnPartNoText, WarnPartImageOnly, WarnTextUnmappedGlyphs, WarnTextTrackedChanges, WarnInputTrailingData,
@@ -753,12 +794,13 @@ func TestValidateLigaturesEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, set := range map[string]func(*Document){
-		"marker":    func(d *Document) { d.Parts[0].Blocks[0].Marker = "\ufb01." },
-		"part name": func(d *Document) { d.Parts[0].Name = "O\ufb03ce" },
-		"title":     func(d *Document) { d.Metadata.Title = "\ufb02ow" },
-		"subject":   func(d *Document) { d.Metadata.Subject = "\ufb02ow" },
-		"author":    func(d *Document) { d.Metadata.Authors = []string{"Stau\ufb00er"} },
-		"keyword":   func(d *Document) { d.Metadata.Keywords = []string{"\ufb01sh"} },
+		"marker":     func(d *Document) { d.Parts[0].Blocks[0].Marker = "\ufb01." },
+		"page label": func(d *Document) { d.Parts[0].Blocks[0].Loc.PageLabel = "\ufb01" },
+		"part name":  func(d *Document) { d.Parts[0].Name = "O\ufb03ce" },
+		"title":      func(d *Document) { d.Metadata.Title = "\ufb02ow" },
+		"subject":    func(d *Document) { d.Metadata.Subject = "\ufb02ow" },
+		"author":     func(d *Document) { d.Metadata.Authors = []string{"Stau\ufb00er"} },
+		"keyword":    func(d *Document) { d.Metadata.Keywords = []string{"\ufb01sh"} },
 		"alt text": func(d *Document) {
 			d.Parts[0].Blocks = append(d.Parts[0].Blocks, Block{Kind: KindImage, Text: "a \ufb01sh", Image: &Image{ID: "i"}})
 		},

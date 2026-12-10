@@ -25,6 +25,8 @@ func TestLocMarkers(t *testing.T) {
 		{Kind: KindParagraph, Text: "Anchored", Loc: Location{Path: "word/footnotes.xml", Offset: 20, Length: 8, Anchor: "a b--c"}},
 		{Kind: KindParagraph, Text: "Chars", Loc: Location{Chars: 0, CharsLength: 5, Page: 2}},
 		{Kind: KindParagraph, Text: "Element", Loc: Location{Offset: 30, Length: 7, Element: "doc/body/x:p"}},
+		{Kind: KindParagraph, Text: "Labelled", Loc: Location{Page: 5, PageLabel: "xii", Offset: 40, Length: 8}},
+		{Kind: KindParagraph, Text: "Label with a space", Loc: Location{PageLabel: "A 3"}},
 	}
 	q.Finish()
 	d.Parts = append(d.Parts, p, q)
@@ -46,7 +48,9 @@ func TestLocMarkers(t *testing.T) {
 		"No place.\n\n" +
 		`[loc page 4 path=word/footnotes.xml offset=20 length=8 anchor="a b--c"]` + "\n\nAnchored\n\n" +
 		"[loc page 4 page=2 chars=0 chars_length=5]\n\nChars\n\n" +
-		"[loc page 4 offset=30 length=7 element=doc/body/x:p]\n\nElement\n"
+		"[loc page 4 offset=30 length=7 element=doc/body/x:p]\n\nElement\n\n" +
+		"[loc page 4 page=5 page_label=xii offset=40 length=8]\n\nLabelled\n\n" +
+		`[loc page 4 page_label="A 3"]` + "\n\nLabel with a space\n"
 	if got := render(false); got != wantText {
 		t.Errorf("text:\n got %q\nwant %q", got, wantText)
 	}
@@ -57,6 +61,7 @@ func TestLocMarkers(t *testing.T) {
 		// "--" inside a comment is written "- -", as part markers do;
 		// the quotes keep the value whole.
 		`<!-- loc page 4 path=word/footnotes.xml offset=20 length=8 anchor="a b- -c" -->`,
+		"<!-- loc page 4 page=5 page_label=xii offset=40 length=8 -->\n\nLabelled\n\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, md)

@@ -995,6 +995,9 @@ func locLabel(p *Part, l *Location) string {
 	if l.Page != 0 {
 		num("page", int64(l.Page))
 	}
+	if l.PageLabel != "" {
+		str("page_label", l.PageLabel)
+	}
 	if l.Path != "" {
 		str("path", l.Path)
 	}
