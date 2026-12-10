@@ -139,6 +139,8 @@ type Package struct {
 	cutNames    map[string]int64                       // names of parts and their types put in the output, cut: the bytes left out
 	malformed   map[string]xmlscan.Malformed           // by part the package reads itself: what breaks a rule of XML (Malformed)
 	onMalformed func(name string, m xmlscan.Malformed) // SetMalformedFunc
+	doctypes    map[string]int                         // by part the package reads itself: declarations with an internal subset passed over (Doctypes)
+	onDoctypes  func(name string, n int)               // SetDoctypesFunc
 }
 
 // Open reads the archive's directory and, if there is one, the table of
@@ -199,7 +201,8 @@ func Open(r io.ReaderAt, size int64, lim Limits) (*Package, error) {
 		return p, nil
 	}
 	p.typed = true
-	if err := p.readContentTypes(); err != nil {
+	var s xmlscan.Scanner
+	if err := p.readContentTypes(&s, true); err != nil {
 		if recovered != nil && !errors.Is(err, ErrBudget) {
 			return p, nil // the table breaks off: what it said before that is used
 		}
@@ -754,8 +757,9 @@ func (r *piecesReader) Close() error {
 }
 
 type budgetReader struct {
-	rc io.ReadCloser
-	p  *Package
+	rc      io.ReadCloser
+	p       *Package
+	charged int64 // the bytes taken from the budget
 }
 
 // Read hands on what the budget has room for and no more: where a part
@@ -763,6 +767,7 @@ type budgetReader struct {
 func (b *budgetReader) Read(buf []byte) (int, error) {
 	n, err := b.rc.Read(buf)
 	if n > 0 {
+		b.charged += int64(n)
 		if left := b.p.budget.Add(-int64(n)); left < 0 {
 			return max(n+int(max(left, -int64(n))), 0), ErrBudget
 		}
@@ -835,46 +840,130 @@ const (
 	spaceRels
 )
 
-var scanOptions = &xmlscan.Options{Spaces: map[string]xmlscan.Space{
-	ContentTypesNS:  spaceTypes,
-	RelationshipsNS: spaceRels,
-}}
+// The package reads its own parts, the table of content types and the
+// relationships parts, without Markup (scanOptions), as it always has:
+// the scanner passes over comments, processing instructions and a
+// document type declaration that declares nothing itself, and stops at
+// one that declares anything, with xmlscan.ErrDTD: one with an internal
+// subset, one inside the root element or a second one. A part it stops at
+// so is read again, from its start, with Markup (markupOptions), where
+// such a declaration is a token that next passes over, as it passes over
+// a comment, and what follows it is read. Passed over, a declaration is
+// not acted on: nothing it declares is read, no entity is expanded but
+// the five of XML (Resolve is nil) and nothing is fetched. A reference to
+// an entity it declares is kept as written and counted as one to an
+// entity not declared (xmlscan.RuleEntity), one out of place is counted
+// as such (xmlscan.RuleDoctype), in Malformed, and one with an internal
+// subset is counted in Doctypes. The bytes of the reading that stopped
+// are given back to the budget: the part is charged once, for the
+// reading that is kept.
+//
+// A part the scanner does not stop at so is read as before, by the same
+// reading (TestOwnPartsReadAsBefore): Markup would read some of them
+// otherwise. Outside the internal subset, the scanner with Markup takes a
+// '<' in a quoted literal for the sign of a quote left open, and ends the
+// declaration before it, so that a declaration that declares nothing and
+// whose system identifier holds a '<' (`<!DOCTYPE Types SYSTEM "a<b>">`)
+// would be cut there and the rest of it read as markup.
+var (
+	scanOptions = &xmlscan.Options{Spaces: map[string]xmlscan.Space{
+		ContentTypesNS:  spaceTypes,
+		RelationshipsNS: spaceRels,
+	}}
+	markupOptions = &xmlscan.Options{Markup: true, Spaces: scanOptions.Spaces}
+)
 
-func (p *Package) readContentTypes() error {
-	var s xmlscan.Scanner
-	c, err := p.Scan(contentTypesName, &s, scanOptions)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
+// next returns the next token of s that is not a comment, a processing
+// instruction or a document type declaration: it passes over those, as
+// the scanner does without Markup, and counts in *doctypes each
+// declaration with an internal subset. The scanner reads the text of
+// such a token, and the target of a processing instruction, only to make
+// the token, and counts the bytes of it that are part of no character
+// (Stats.InvalidUTF8), which it does not count without Markup: nothing
+// of them is read here, and they are left out of the count.
+func next(s *xmlscan.Scanner, doctypes *int) xmlscan.Kind {
 	for {
-		switch s.Next() {
-		case xmlscan.Start:
-			switch {
-			case s.Is(spaceTypes, "Default"):
-				ext, _ := s.Attr(xmlscan.NoSpace, "Extension")
-				ct, _ := s.Attr(xmlscan.NoSpace, "ContentType")
-				if len(ext) > 0 {
-					p.defaults[strings.ToLower(string(ext))] = string(ct)
-				}
-			case s.Is(spaceTypes, "Override"):
-				part, _ := s.Attr(xmlscan.NoSpace, "PartName")
-				ct, _ := s.Attr(xmlscan.NoSpace, "ContentType")
-				if len(part) > 0 {
-					p.overrides[Canonical(string(part))] = string(ct)
-				}
+		invalid := s.Stats.InvalidUTF8
+		switch k := s.Next(); k {
+		case xmlscan.Comment, xmlscan.PI:
+			s.Stats.InvalidUTF8 = invalid
+		case xmlscan.Doctype:
+			s.Stats.InvalidUTF8 = invalid
+			if xmlscan.InternalSubset(s.Text()) {
+				*doctypes++
 			}
-		case xmlscan.EOF:
-			p.noteMalformed(contentTypesName, &s)
-			if err := s.Err(); err != nil {
-				if errors.Is(err, ErrBudget) {
-					return err
-				}
-				return fmt.Errorf("%w: content types: %v", ErrDamaged, err)
-			}
-			return nil
+		default:
+			return k
 		}
 	}
+}
+
+// readOwn reads the part name, one the package reads itself, with s,
+// calling start at each start tag. It returns the error of opening the
+// part, or else the scanner's error (scanErr). A part the scanner stops
+// at a document type declaration in, read without Markup, is read again
+// with it when again is set: restart is called first, to drop what the
+// reading that stopped gave start. What breaks a rule of XML and the
+// declarations with an internal subset are noted of the reading that is
+// kept.
+func (p *Package) readOwn(name string, s *xmlscan.Scanner, again bool, start, restart func()) (scanErr, err error) {
+	opts := scanOptions
+	for {
+		rc, err := p.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		s.Reset(rc, p.Window(name, opts))
+		doctypes := 0
+		for k := next(s, &doctypes); k != xmlscan.EOF; k = next(s, &doctypes) {
+			if k == xmlscan.Start {
+				start()
+			}
+		}
+		scanErr = s.Err()
+		s.Release()
+		rc.Close()
+		if again && opts == scanOptions && errors.Is(scanErr, xmlscan.ErrDTD) {
+			p.Refund(rc.(*budgetReader).charged)
+			opts = markupOptions
+			restart()
+			continue
+		}
+		p.noteMalformed(name, s)
+		p.noteDoctypes(name, doctypes)
+		return scanErr, nil
+	}
+}
+
+// readContentTypes reads the table of content types; again is readOwn's.
+func (p *Package) readContentTypes(s *xmlscan.Scanner, again bool) error {
+	scanErr, err := p.readOwn(contentTypesName, s, again, func() {
+		switch {
+		case s.Is(spaceTypes, "Default"):
+			ext, _ := s.Attr(xmlscan.NoSpace, "Extension")
+			ct, _ := s.Attr(xmlscan.NoSpace, "ContentType")
+			if len(ext) > 0 {
+				p.defaults[strings.ToLower(string(ext))] = string(ct)
+			}
+		case s.Is(spaceTypes, "Override"):
+			part, _ := s.Attr(xmlscan.NoSpace, "PartName")
+			ct, _ := s.Attr(xmlscan.NoSpace, "ContentType")
+			if len(part) > 0 {
+				p.overrides[Canonical(string(part))] = string(ct)
+			}
+		}
+	}, func() {
+		// Open reads the table first: the maps hold what it gave.
+		clear(p.defaults)
+		clear(p.overrides)
+	})
+	switch {
+	case err != nil:
+		return err
+	case scanErr == nil, errors.Is(scanErr, ErrBudget):
+		return scanErr
+	}
+	return fmt.Errorf("%w: content types: %v", ErrDamaged, scanErr)
 }
 
 // Malformed returns what breaks a rule of XML, read as written, in the
@@ -939,6 +1028,69 @@ func (p *Package) noteMalformed(name string, s *xmlscan.Scanner) {
 	}
 }
 
+// Doctypes returns how many document type declarations with an internal
+// subset were passed over in the parts the package reads itself: the
+// table of content types and the relationships parts read so far (Rels).
+// Nothing such a declaration declares is read (readOwn): a reader
+// reports a count that is not zero with input.repaired, severity
+// warning, in the words of xmlscan.InternalSubsetMessage. A part read
+// more than once counts once, with the most one reading counted.
+func (p *Package) Doctypes() int {
+	p.cutMu.Lock()
+	defer p.cutMu.Unlock()
+	n := 0
+	for _, k := range p.doctypes {
+		n += k
+	}
+	return n
+}
+
+// SetDoctypesFunc has f called with the number of document type
+// declarations with an internal subset passed over in each part the
+// package reads itself (Doctypes), as SetMalformedFunc has its function
+// called with what breaks a rule of XML: at once for each part read so
+// far that has any, then after each reading of a part that has any, with
+// that reading's count (a caller keeps the most). It is for a caller
+// that counts several packages of one file, each part once. f may be
+// called from several goroutines at once.
+func (p *Package) SetDoctypesFunc(f func(name string, n int)) {
+	p.cutMu.Lock()
+	p.onDoctypes = f
+	type part struct {
+		name string
+		n    int
+	}
+	parts := make([]part, 0, len(p.doctypes))
+	for name, n := range p.doctypes {
+		parts = append(parts, part{name, n})
+	}
+	p.cutMu.Unlock()
+	if f == nil {
+		return
+	}
+	for _, pt := range parts {
+		f(pt.name, pt.n)
+	}
+}
+
+// noteDoctypes keeps the number of document type declarations with an
+// internal subset passed over in one reading of the part name.
+func (p *Package) noteDoctypes(name string, n int) {
+	if n == 0 {
+		return
+	}
+	p.cutMu.Lock()
+	if p.doctypes == nil {
+		p.doctypes = map[string]int{}
+	}
+	p.doctypes[name] = max(p.doctypes[name], n)
+	f := p.onDoctypes
+	p.cutMu.Unlock()
+	if f != nil {
+		f(name, n)
+	}
+}
+
 // RelsName returns the name of the relationships part of source ("" for
 // the package).
 func RelsName(source string) string {
@@ -960,50 +1112,47 @@ func (p *Package) Rels(source string) ([]Rel, error) {
 // RelsWith is Rels using the caller's scanner, which a caller that reads
 // the relationships of many parts keeps, with its buffers.
 func (p *Package) RelsWith(source string, s *xmlscan.Scanner) ([]Rel, error) {
+	return p.relsWith(source, s, true)
+}
+
+// relsWith is RelsWith; again is readOwn's.
+func (p *Package) relsWith(source string, s *xmlscan.Scanner, again bool) ([]Rel, error) {
 	name := RelsName(source)
 	if !p.Has(name) {
 		return nil, nil
 	}
-	c, err := p.Scan(name, s, scanOptions)
+	var rels []Rel
+	cut := int64(0) // external targets cut to their bound
+	scanErr, err := p.readOwn(name, s, again, func() {
+		if !s.Is(spaceRels, "Relationship") {
+			return
+		}
+		id, _ := s.Attr(xmlscan.NoSpace, "Id")
+		typ, _ := s.Attr(xmlscan.NoSpace, "Type")
+		target, _ := s.Attr(xmlscan.NoSpace, "Target")
+		mode, _ := s.Attr(xmlscan.NoSpace, "TargetMode")
+		r := Rel{ID: string(id), Type: string(typ), External: string(mode) == "External"}
+		if r.External {
+			var wasCut bool
+			r.Target, wasCut = clean.AddressCut(string(target))
+			if wasCut {
+				cut++
+			}
+		} else {
+			r.Target = Resolve(source, string(target))
+		}
+		rels = append(rels, r)
+	}, func() {
+		rels, cut = rels[:0], 0
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close()
-	var rels []Rel
-	cut := int64(0) // external targets cut to their bound
-	defer func() { p.cutTargets(name, cut) }()
-	for {
-		switch s.Next() {
-		case xmlscan.Start:
-			if !s.Is(spaceRels, "Relationship") {
-				continue
-			}
-			id, _ := s.Attr(xmlscan.NoSpace, "Id")
-			typ, _ := s.Attr(xmlscan.NoSpace, "Type")
-			target, _ := s.Attr(xmlscan.NoSpace, "Target")
-			mode, _ := s.Attr(xmlscan.NoSpace, "TargetMode")
-			r := Rel{ID: string(id), Type: string(typ), External: string(mode) == "External"}
-			if r.External {
-				var wasCut bool
-				r.Target, wasCut = clean.AddressCut(string(target))
-				if wasCut {
-					cut++
-				}
-			} else {
-				r.Target = Resolve(source, string(target))
-			}
-			rels = append(rels, r)
-		case xmlscan.EOF:
-			p.noteMalformed(name, s)
-			if err := s.Err(); err != nil {
-				if errors.Is(err, ErrBudget) {
-					return rels, err
-				}
-				return rels, fmt.Errorf("%w: %s: %v", ErrDamaged, name, err)
-			}
-			return rels, nil
-		}
+	p.cutTargets(name, cut)
+	if scanErr == nil || errors.Is(scanErr, ErrBudget) {
+		return rels, scanErr
 	}
+	return rels, fmt.Errorf("%w: %s: %v", ErrDamaged, name, scanErr)
 }
 
 // FileOffset returns where the content of the named part begins in the

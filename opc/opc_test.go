@@ -21,7 +21,7 @@ type zm struct {
 	encrypted  bool
 }
 
-func zipOf(t *testing.T, members ...zm) []byte {
+func zipOf(t testing.TB, members ...zm) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
