@@ -39,7 +39,14 @@ func Decompressor(r io.Reader) io.ReadCloser {
 	if p, _ := inputs.Get().(*[]byte); p != nil && cap(*p) >= size {
 		buf = (*p)[:size]
 	} else {
-		if p != nil {
+		// A buffer too small for this member is dropped, not given back:
+		// given back, it was the one the pool gave next, so that every
+		// larger member after it had a buffer made for it, and the pool
+		// kept each of those too, unused, until a collection. The buffer
+		// made here takes its place when the member is closed. A member
+		// too large for any pooled buffer (over maxPooled) gives the
+		// buffer back, since its own is not kept.
+		if p != nil && size > maxPooled {
 			inputs.Put(p)
 		}
 		buf = make([]byte, size)
