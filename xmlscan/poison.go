@@ -25,6 +25,7 @@ func (s *Scanner) poisonViews() {
 	}
 	fill(s.scratch)
 	fill(s.attrBuf)
+	fill(s.tagBuf)
 	fill(s.names[len(s.names):cap(s.names)])
 }
 

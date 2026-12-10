@@ -1,6 +1,7 @@
 package xmlscan
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -28,5 +29,44 @@ func TestStatsCuts(t *testing.T) {
 	}
 	if s.Stats.AttrsCut != 2 || s.Stats.Cuts() != 2 || !strings.HasPrefix(s.Stats.CutMessage(), "bounds of the XML scanner reached: 2 attributes") {
 		t.Errorf("MaxAttrs: %+v %q", s.Stats, s.Stats.CutMessage())
+	}
+}
+
+// TestStatsCutCounts: Cuts, AddCuts and MostCuts take in every count of
+// Stats that is a cut, and no other: each int field named ...Cut or
+// Flattened. A count added later and left out of them fails here.
+func TestStatsCutCounts(t *testing.T) {
+	var st Stats
+	v := reflect.ValueOf(&st).Elem()
+	cut := 0
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		if f.Type.Kind() != reflect.Int {
+			continue
+		}
+		v.Field(i).SetInt(1)
+		isCut := strings.HasSuffix(f.Name, "Cut") || f.Name == "Flattened"
+		if isCut {
+			cut++
+		}
+		if got := st.Cuts(); got != cut {
+			t.Errorf("%s: Cuts = %d, want %d", f.Name, got, cut)
+			cut = got
+		}
+	}
+	if cut != len(st.cutCounts()) {
+		t.Errorf("%d cut counts, cutCounts lists %d", cut, len(st.cutCounts()))
+	}
+
+	a := Stats{AttrsCut: 1, TagsCut: 4, RefsCut: 2, Repairs: 7}
+	b := Stats{AttrsCut: 3, TagsCut: 1, PIsCut: 5, Repairs: 9, CharRefsReplaced: 1}
+	sum, most := a, a
+	sum.AddCuts(&b)
+	most.MostCuts(&b)
+	if want := (Stats{AttrsCut: 4, TagsCut: 5, PIsCut: 5, RefsCut: 2, Repairs: 7}); sum != want {
+		t.Errorf("AddCuts: %+v, want %+v", sum, want)
+	}
+	if want := (Stats{AttrsCut: 3, TagsCut: 4, PIsCut: 5, RefsCut: 2, Repairs: 7}); most != want {
+		t.Errorf("MostCuts: %+v, want %+v", most, want)
 	}
 }

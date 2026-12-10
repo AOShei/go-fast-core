@@ -12,15 +12,45 @@ import (
 // (NamesCut), namespace declarations not read (BindingsCut), references
 // kept as written because expanding them would pass a bound
 // (EntitiesCut), elements nested deeper than MaxDepth read as part of
-// their ancestor (Flattened), and document type declarations cut to
-// MaxTokenBytes (DoctypesCut). Repairs and replaced characters are not
-// cuts.
+// their ancestor (Flattened), and constructs longer than MaxTokenBytes:
+// document type declarations (DoctypesCut), tags (TagsCut) and processing
+// instructions (PIsCut) cut there, and references kept as written
+// (RefsCut). Repairs and replaced characters are not cuts.
 //
 // A reader reports a non-zero count with the shared code limit.exceeded
 // at severity error, as every cut a bound makes is reported (core README,
 // Bounded input), with CutMessage as its message.
 func (st *Stats) Cuts() int {
-	return st.AttrsCut + st.ValuesCut + st.NamesCut + st.BindingsCut + st.EntitiesCut + st.Flattened + st.DoctypesCut
+	return st.AttrsCut + st.ValuesCut + st.NamesCut + st.BindingsCut + st.EntitiesCut + st.Flattened + st.DoctypesCut +
+		st.TagsCut + st.PIsCut + st.RefsCut
+}
+
+// cutCounts lists the counts Cuts adds up.
+func (st *Stats) cutCounts() [10]*int {
+	return [10]*int{&st.AttrsCut, &st.ValuesCut, &st.NamesCut, &st.BindingsCut, &st.EntitiesCut, &st.Flattened, &st.DoctypesCut,
+		&st.TagsCut, &st.PIsCut, &st.RefsCut}
+}
+
+// AddCuts adds each of o's counts that Cuts adds up to st's: what the
+// bounds of several scanners cut, summed. A reader that gathers the cuts
+// of its scanners uses it (or MostCuts) rather than copying the counts one
+// by one, so that a count a later version adds is gathered too. The other
+// counts of st are left as they are.
+func (st *Stats) AddCuts(o *Stats) {
+	a, b := st.cutCounts(), o.cutCounts()
+	for i := range a {
+		*a[i] += *b[i]
+	}
+}
+
+// MostCuts keeps, for each count Cuts adds up, the larger of st's and o's:
+// for a stream read more than once, what its readings cut counted once.
+// The other counts of st are left as they are.
+func (st *Stats) MostCuts(o *Stats) {
+	a, b := st.cutCounts(), o.cutCounts()
+	for i := range a {
+		*a[i] = max(*a[i], *b[i])
+	}
 }
 
 // CutMessage describes the cuts Cuts counts, each with its number, in a
@@ -53,6 +83,9 @@ func (st *Stats) CutMessage() string {
 	add(st.EntitiesCut, "entity reference kept as written, not expanded", "entity references kept as written, not expanded")
 	add(st.Flattened, "element nested too deep read as part of its ancestor", "elements nested too deep read as part of their ancestor")
 	add(st.DoctypesCut, "document type declaration cut to the token limit", "document type declarations cut to the token limit")
+	add(st.TagsCut, "tag longer than the token limit cut", "tags longer than the token limit cut")
+	add(st.PIsCut, "processing instruction cut to the token limit", "processing instructions cut to the token limit")
+	add(st.RefsCut, "reference longer than the token limit kept as written", "references longer than the token limit kept as written")
 	return b.String()
 }
 

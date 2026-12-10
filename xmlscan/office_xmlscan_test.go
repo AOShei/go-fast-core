@@ -449,11 +449,13 @@ func TestLimits(t *testing.T) {
 		t.Errorf("deep nesting with defaults: %v", err)
 	}
 
-	// A tag must fit in MaxTokenBytes; text need not.
+	// A tag longer than MaxTokenBytes is cut there (Stats.TagsCut), and
+	// the scan reads on (v0.6.2: ErrTokenTooLarge); text is read in
+	// pieces.
 	giant := `<a x="` + strings.Repeat("v", 5000) + `"/>`
 	s := New(strings.NewReader(giant), &Options{BufferSize: 64, MaxTokenBytes: 1024})
-	if _, err := dump(s); !errors.Is(err, ErrTokenTooLarge) {
-		t.Errorf("giant attribute: %v", err)
+	if out, err := dump(s); err != nil || s.Stats.TagsCut != 1 || !strings.HasSuffix(out, "</a>") || strings.Count(out, "v") != 1024-3-len(`<a x="`) {
+		t.Errorf("giant attribute: %v %+v %d bytes", err, s.Stats, strings.Count(out, "v"))
 	}
 	s = New(strings.NewReader(giant), &Options{BufferSize: 64, MaxTokenBytes: 8192})
 	if _, err := dump(s); err != nil {

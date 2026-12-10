@@ -9,13 +9,14 @@
 //     slices of the scanner's window, valid until the next call to Next.
 //   - It reads through a window that is refilled as it goes, so input of
 //     any size is read in bounded memory. Text, CDATA and comments are
-//     delivered in chunks when they do not fit; a tag, a processing
-//     instruction and the document type declaration must fit, up to
-//     Options.MaxTokenBytes (with Options.Markup, a document type
-//     declaration that does not is cut there, Stats.DoctypesCut). Input in
-//     memory (NewBytes) is read through a window that slides over it, so
-//     that it is bounded as a reader's is. Windows are pooled: Release
-//     hands one back.
+//     delivered in chunks when they do not fit. A tag, a processing
+//     instruction, the document type declaration and a character
+//     reference are read whole up to Options.MaxTokenBytes; one longer is
+//     cut there, counted in Stats (TagsCut, PIsCut, DoctypesCut, RefsCut),
+//     and the scan reads on after it (README.md, XML scanner, says what
+//     each cut keeps). Input in memory (NewBytes) is read through a window
+//     that slides over it, so that it is bounded as a reader's is.
+//     Windows are pooled: Release hands one back.
 //   - It reads UTF-8, UTF-16 and what an XML declaration names, decoded by
 //     go-fast-core/charset (encoding.go).
 //   - It resolves namespace prefixes, to the URI and to small numbers the
@@ -118,9 +119,11 @@ var (
 	// ErrDepth: without Options.Recover or Options.FlattenDeep, elements
 	// nested deeper than Options.MaxDepth.
 	ErrDepth = errors.New("xmlscan: elements nested too deeply")
-	// ErrTokenTooLarge: a tag, a processing instruction or, without
-	// Options.Markup, the document type declaration is larger than
-	// Options.MaxTokenBytes, and the input goes on past it.
+	// ErrTokenTooLarge is not returned: a construct longer than
+	// Options.MaxTokenBytes is cut there and counted in Stats (TagsCut,
+	// PIsCut, DoctypesCut, RefsCut), and the scan reads on. It is kept
+	// so that code that tests for it still compiles; up to v0.6.2 it
+	// ended the scan at such a construct.
 	ErrTokenTooLarge = errors.New("xmlscan: a tag is larger than the token limit")
 	// ErrEncoding: an XML declaration names an encoding that is not
 	// decoded.
@@ -128,7 +131,9 @@ var (
 )
 
 // ErrReferenceTooLarge is the ErrTokenTooLarge of a character reference
-// longer than the token limit (leading zeros); errors.Is matches both.
+// longer than the token limit (leading zeros); errors.Is matches both. It
+// is not returned either: such a reference is kept as written, counted in
+// Stats.RefsCut.
 var ErrReferenceTooLarge = fmt.Errorf("%w: a character reference", ErrTokenTooLarge)
 
 // Resolution says how a general entity reference is read.
@@ -155,11 +160,13 @@ type Options struct {
 	// Recover or FlattenDeep, an element read as part of its ancestor and
 	// counted in Stats.Flattened. Zero means DefaultMaxDepth.
 	MaxDepth int
-	// MaxTokenBytes bounds the size of one tag, processing instruction or
-	// document type declaration, read from a reader or from memory alike:
-	// a larger one is ErrTokenTooLarge, but for a document type
-	// declaration with Markup, which is cut (Stats.DoctypesCut). Zero
-	// means DefaultMaxTokenBytes.
+	// MaxTokenBytes bounds the size of one tag, processing instruction,
+	// document type declaration or reference, read from a reader or from
+	// memory alike: a longer one is cut there and counted in Stats
+	// (TagsCut, PIsCut, DoctypesCut, RefsCut), and the scan reads on
+	// after it. The window the scanner reads through holds no more. Zero
+	// means DefaultMaxTokenBytes; a value below MinTokenBytes is
+	// MinTokenBytes.
 	MaxTokenBytes int
 	// MaxAttrs bounds the attributes kept from one tag; the rest are
 	// counted in Stats.AttrsCut. Zero means DefaultMaxAttrs.
@@ -228,8 +235,13 @@ type Binding struct{ Prefix, URI string }
 
 // Defaults for Options.
 const (
-	DefaultMaxDepth       = 512
-	DefaultMaxTokenBytes  = 16 << 20
+	DefaultMaxDepth      = 512
+	DefaultMaxTokenBytes = 16 << 20
+	// MinTokenBytes is the least Options.MaxTokenBytes: a window that
+	// holds a character, the bytes that may start the end of a comment
+	// and a few more, so that text, comments and CDATA sections are
+	// always cut into pieces that make progress.
+	MinTokenBytes         = 16
 	DefaultBufferSize     = 64 << 10
 	DefaultMaxAttrs       = 1024
 	DefaultMaxEntityDepth = 16
@@ -273,7 +285,8 @@ type Stats struct {
 	Expanded int64
 	// ValuesCut counts attribute values cut to Options.MaxValueBytes, or
 	// to what is left of MaxTokenBytes for all the values of one tag, as
-	// they are read.
+	// they are read. A value cut where its tag is longer than
+	// MaxTokenBytes is counted with the tag, in TagsCut, and not here.
 	ValuesCut int
 	// NamesCut counts element names longer than MaxNameKept, of which
 	// only the start is kept for the End token.
@@ -281,12 +294,46 @@ type Stats struct {
 	// BindingsCut counts namespace declarations not read because those
 	// in scope already hold MaxBindingBytes.
 	BindingsCut int
-	// DoctypesCut counts document type declarations, with
-	// Options.Markup, that do not end in their first MaxTokenBytes
-	// bytes: the Doctype token holds those bytes (to a character's
-	// start), and the rest of the declaration is passed over to its end,
-	// not read.
+	// DoctypesCut counts document type declarations that do not end in
+	// their first MaxTokenBytes bytes. With Options.Markup the Doctype
+	// token holds those bytes (to a character's start), and the rest of
+	// the declaration is passed over to its end, not read. Without
+	// Markup, where it is passed over and is no token, it is read on to
+	// its end as one that fits is (an internal subset is ErrDTD), and
+	// what it breaks is not looked at.
 	DoctypesCut int
+	// TagsCut counts tags longer than Options.MaxTokenBytes whose reading
+	// the bound changes. Of a start tag, the element's name and attributes
+	// are kept as far as MaxTokenBytes holds them, white space between them
+	// taken as one byte: a value that does not fit, or is longer than
+	// Options.MaxValueBytes, is cut where a character starts (and not inside
+	// a reference; one without quotes, with Recover, cut to nothing is left
+	// out with its name), the attributes after it are kept as far as there
+	// is room, and the rest of the tag is passed over to its end by the
+	// grammar of tags, not read (nothing in it is counted; without
+	// Options.Recover an error in its syntax still ends the scan). With
+	// Recover, a value in quotes that a '<' ends, its closing quote missing,
+	// ends at its first '>', as without the bound, but the text between that
+	// '>' and the '<' is passed over with the tag, and the tag counted. The
+	// Start token's span is the whole tag. A start tag longer than the bound
+	// only for its white space reads as it does when it fits, and is not
+	// counted. Of an end tag, counted when its name runs past the bound, the
+	// name is matched to its start tag by its first bytes (MaxNameKept) and
+	// its length. Each is counted once; a tag the end of the input cuts
+	// short is left out, counted here and in Repairs.
+	TagsCut int
+	// PIsCut counts processing instructions longer than
+	// Options.MaxTokenBytes: the PI token, with Options.Markup, holds
+	// what is in those bytes (to a character's start) and has their
+	// span, and the rest is passed over to its "?>", not read. Of a
+	// target in those bytes the rules of names are looked at; of the XML
+	// declaration, its syntax and the encoding it names are not read.
+	PIsCut int
+	// RefsCut counts character references longer than
+	// Options.MaxTokenBytes (written with that many digits), and, with a
+	// bound smaller than MaxEntityName, entity references that do not
+	// fit: each is kept as written, not decoded.
+	RefsCut int
 	// CharRefsReplaced counts character references to no character XML
 	// allows anywhere (&#0;, a surrogate, a number past U+10FFFF), each
 	// read as U+FFFD. Each is counted in Repairs too.
@@ -374,6 +421,44 @@ const (
 	modeComment
 	modeCDATA
 	modeDoctype // the rest of a document type declaration cut at the token limit
+	modeTag     // the rest of a start tag cut at the token limit
+	modeEndTag  // the rest of an end tag cut at the token limit
+	modePI      // the rest of a processing instruction cut at the token limit
+)
+
+// cutState is where the reading of a construct cut at the token limit is
+// (modeTag, modeEndTag, modePI, modeDoctype), and what is kept of it.
+type cutState struct {
+	start   int64  // where the construct starts in the input
+	full    int64  // the name as written, of an element or an end tag: its length so far
+	vlen    int64  // modeTag: the length so far of the value being read, as written
+	gt      int64  // modeTag, with Recover: where in that value its first '>' is, or -1
+	mark    int    // modeTag: where in tagBuf the attribute being read starts
+	value   int    // modeTag: where in tagBuf the value being read starts
+	lost    int    // modeTag: how long tagBuf was when white space found no room in it, or -1
+	state   uint8  // modeTag: where in the grammar of a tag the scan is (tag*)
+	quote   byte   // modeTag: the quote of the value being read
+	cut     bool   // something of the construct is cut or left out
+	nameCut bool   // modeTag: the element's name is cut
+	over    bool   // modeTag: tagBuf is full: the rest of the tag is passed over
+	space   bool   // modeTag: white space is being passed over, its first byte kept
+	vcut    bool   // modeTag: the value being read is cut
+	inName  bool   // modeEndTag: the name runs on
+	junk    bool   // modeEndTag: more than white space follows the name
+	head    []byte // modeEndTag: the name's first bytes (MaxNameKept)
+}
+
+// Where in the grammar of a start tag the reading of one cut at the token
+// limit is (cutState.state).
+const (
+	tagName      uint8 = iota // the element's name
+	tagTop                    // between attributes
+	tagSlash                  // after a '/' between attributes
+	tagAttr                   // an attribute's name
+	tagAfterName              // after it, before its '='
+	tagAfterEq                // after the '=', before the value
+	tagValue                  // a value in quotes
+	tagBare                   // a value without quotes (Options.Recover)
 )
 
 // frame is the reading state saved while the replacement of an entity
@@ -423,7 +508,12 @@ type Scanner struct {
 	oddName    bool        // with namesHigh, the end tag of the element push opens is looked at in endTag (push)
 	oddEnd     bool        // the input, UTF-16, ends in an odd byte, left out (unitReader): a repair, counted where the scan reaches the end
 	//lint:ignore U1000 read and written with the xmlscanpoison tag (poison.go)
-	poisoned int // with the xmlscanpoison tag: the window is overwritten up to here
+	poisoned int               // with the xmlscanpoison tag: the window is overwritten up to here
+	held     []byte            // bytes endsHere read past a full window, for more to put in it (a view of probe)
+	heldErr  error             // the reader's error that came with them
+	probe    [utf8.UTFMax]byte // what endsHere reads into
+	ct       cutState          // the construct cut at the token limit being read
+	tagBuf   []byte            // the kept part of a start tag cut at the token limit, which attrs index then
 
 	spaces    map[string]Space
 	maxDepth  int
@@ -564,6 +654,7 @@ func (s *Scanner) Release() {
 	s.frames = s.frames[:0]
 	s.buf, s.own, s.r, s.data = nil, false, nil, nil
 	s.pos, s.end, s.eof = 0, 0, true
+	s.held, s.heldErr = nil, nil
 	s.qname, s.local, s.text, s.target = nil, nil, nil, nil
 	s.attrs, s.tag = s.attrs[:0], nil
 }
@@ -612,6 +703,10 @@ func (s *Scanner) ResetBytes(data []byte, opts *Options) {
 func (s *Scanner) reset(opts *Options) {
 	s.pos, s.end, s.eof, s.err, s.late, s.mode = 0, 0, false, nil, nil, modeNormal
 	s.oddEnd = false
+	s.held, s.heldErr = nil, nil
+	if cap(s.tagBuf) > DefaultBufferSize {
+		s.tagBuf = nil // a tag cut at a large limit: not kept for the next input
+	}
 	s.kind, s.pendingEnd, s.converted, s.started, s.doctyped = EOF, false, false, false, false
 	s.ended, s.outside, s.cdataOut, s.dashes, s.tagc = false, false, false, false, tagCounts{}
 	s.Stats = Stats{}
@@ -644,7 +739,7 @@ func (s *Scanner) reset(opts *Options) {
 			s.maxDepth = opts.MaxDepth
 		}
 		if opts.MaxTokenBytes > 0 {
-			s.maxToken = opts.MaxTokenBytes
+			s.maxToken = max(opts.MaxTokenBytes, MinTokenBytes)
 		}
 		if opts.MaxAttrs > 0 {
 			s.maxAttrs = opts.MaxAttrs
@@ -794,21 +889,28 @@ func (s *Scanner) fail(err error) {
 }
 
 // syntax ends the scan with ErrSyntax.
-func (s *Scanner) syntax(what string) {
+func (s *Scanner) syntax(what string) { s.syntaxAt(s.here(), what) }
+
+// syntaxAt ends the scan with ErrSyntax at the offset at: where a
+// construct cut at the token limit starts, which has left the window.
+func (s *Scanner) syntaxAt(at int64, what string) {
 	if s.late != nil {
 		// The input stopped because the reader failed, not because the
 		// XML is wrong: the reader's error is the one to give.
 		s.fail(s.late)
 		return
 	}
-	s.fail(fmt.Errorf("%w at byte %d: %s", ErrSyntax, s.here(), what))
+	s.fail(fmt.Errorf("%w at byte %d: %s", ErrSyntax, at, what))
 }
 
 // repair counts one repair, with Options.Recover; without it, it ends
 // the scan with ErrSyntax and reports false.
-func (s *Scanner) repair(what string) bool {
+func (s *Scanner) repair(what string) bool { return s.repairAt(s.here(), what) }
+
+// repairAt is repair at the offset at (syntaxAt).
+func (s *Scanner) repairAt(at int64, what string) bool {
 	if !s.recover {
-		s.syntax(what)
+		s.syntaxAt(at, what)
 		return false
 	}
 	s.Stats.Repairs++
@@ -849,8 +951,11 @@ func (s *Scanner) more() bool {
 	}
 	if s.end == len(s.buf) {
 		if len(s.buf) >= s.maxToken {
-			if !s.endsHere() {
-				s.tooLarge()
+			// The window is full at the token limit. Unless the input
+			// ends with it, Next reads the construct it holds from its
+			// start as one longer than the limit (overLimit).
+			if len(s.held) == 0 {
+				s.endsHere()
 			}
 			return false
 		}
@@ -861,6 +966,20 @@ func (s *Scanner) more() bool {
 	// Fill the window: a construct that did not fit is parsed again from
 	// its start, so each call must at least double what it can see.
 	added, start := false, s.end
+	if len(s.held) > 0 {
+		// What endsHere read past the window comes first.
+		n := copy(s.buf[s.end:], s.held)
+		s.end += n
+		s.held = s.held[n:]
+		added = true
+		if len(s.held) > 0 {
+			return true
+		}
+		if err := s.heldErr; err != nil {
+			s.heldErr = nil
+			return s.readEnd(err, added, start)
+		}
+	}
 	for idle := 0; s.end < len(s.buf); {
 		n, err := s.r.Read(s.buf[s.end:])
 		s.end += n
@@ -868,24 +987,7 @@ func (s *Scanner) more() bool {
 			added, idle = true, 0
 		}
 		if err != nil {
-			s.eof = true
-			if err != io.EOF {
-				// The bytes that came before the error, with it or in
-				// the window still, are scanned first, so that where the
-				// input stops does not depend on how the reader divides
-				// it; but for a character it cuts short, which is left
-				// out, as the decoder of converted input leaves one out.
-				if !s.converted && !s.sniffing {
-					s.end -= cutRune(s.buf[:s.end])
-				}
-				if s.end > 0 {
-					s.late = err
-					return s.end > start
-				}
-				s.fail(err)
-				return false
-			}
-			return added
+			return s.readEnd(err, added, start)
 		}
 		if n == 0 {
 			if idle++; idle == 64 {
@@ -899,40 +1001,56 @@ func (s *Scanner) more() bool {
 	return added
 }
 
-// endsHere reports whether the input ends with the window, which is full
-// at the token limit: a construct that runs to the end of the input there
-// is not larger than the limit, and is read as input in memory that ends
-// there is read (NewBytes, whose window slides over it). It reads with a
-// few bytes of room, none of which it keeps: where the input goes on, the
-// scan ends with ErrTokenTooLarge. An error from the reader ends the input
-// as more takes one.
-func (s *Scanner) endsHere() bool {
-	var probe [utf8.UTFMax]byte
+// readEnd takes the error a read of the input ended with, after the bytes
+// from start to s.end were added to the window, and reports whether any
+// bytes were added (added, or those).
+func (s *Scanner) readEnd(err error, added bool, start int) bool {
+	s.eof = true
+	if err != io.EOF {
+		// The bytes that came before the error, with it or in the window
+		// still, are scanned first, so that where the input stops does
+		// not depend on how the reader divides it; but for a character it
+		// cuts short, which is left out, as the decoder of converted input
+		// leaves one out.
+		if !s.converted && !s.sniffing {
+			s.end -= cutRune(s.buf[:s.end])
+		}
+		if s.end > 0 {
+			s.late = err
+			return s.end > start
+		}
+		s.fail(err)
+		return false
+	}
+	return added
+}
+
+// endsHere finds out whether the input ends with the window, which is
+// full at the token limit: a construct that runs to the end of the input
+// there is not longer than the limit, and is read as input in memory that
+// ends there is read (NewBytes, whose window slides over it). It reads
+// with a few bytes of room; where the input goes on, the bytes it read
+// are held (held, heldErr), for more to put in the window once what it
+// holds is read. An error from the reader ends the input as more takes
+// one.
+func (s *Scanner) endsHere() {
 	for idle := 0; idle < 64; idle++ {
-		n, err := s.r.Read(probe[:])
+		n, err := s.r.Read(s.probe[:])
 		if n > 0 {
-			return false
+			s.held, s.heldErr = s.probe[:n], err
+			return
 		}
 		if err != nil {
-			s.eof = true
-			if err != io.EOF {
-				if !s.converted && !s.sniffing {
-					s.end -= cutRune(s.buf[:s.end])
-				}
-				if s.end == 0 {
-					s.fail(err)
-				} else {
-					s.late = err
-				}
-			}
-			return true
+			s.readEnd(err, false, s.end)
+			return
 		}
 	}
-	return false
+	s.fail(io.ErrNoProgress)
 }
 
 // tooLarge ends the scan where the window, at the token limit, holds
-// from its start a construct that does not end in it.
+// from its start a construct that is not read on (overLimit): not met,
+// a guard against a scan that would make no progress.
 func (s *Scanner) tooLarge() {
 	err := ErrTokenTooLarge
 	if s.mode == modeNormal && s.end > s.pos && s.buf[s.pos] != '<' {
@@ -951,7 +1069,8 @@ func (s *Scanner) slide() bool {
 	from := int(s.base-s.baseOffset) + s.pos
 	to := min(len(s.data), from+s.maxToken)
 	if to-from == s.end-s.pos {
-		s.tooLarge() // the window holds MaxTokenBytes from where it starts
+		// The window holds MaxTokenBytes from where it starts: Next reads
+		// the construct it holds as one longer than the limit (overLimit).
 		return false
 	}
 	s.base += int64(s.pos)
@@ -1041,14 +1160,21 @@ func (s *Scanner) Next() Kind {
 				status = s.comment()
 			case modeCDATA:
 				status = s.cdata()
-			default:
+			case modeDoctype:
 				status = s.doctypeRest()
+			case modeTag:
+				status = s.tagRest()
+			case modeEndTag:
+				status = s.endRest()
+			default:
+				status = s.piRest()
 			}
 		case s.buf[s.pos] != '<':
 			status = s.charData()
 		default:
 			status = s.markup()
 		}
+	handle:
 		switch status {
 		case emitted:
 			if s.kind >= Text && !s.ascii {
@@ -1084,6 +1210,15 @@ func (s *Scanner) Next() Kind {
 					s.kind = Text
 					return Text
 				}
+				if !s.eof {
+					// The window is full at the token limit and the input
+					// goes on: what it holds is cut there.
+					if status = s.overLimit(); status == needMore {
+						s.tooLarge()
+						return EOF
+					}
+					goto handle
+				}
 			}
 		}
 		// skipped: go round again, asking now and then whether to stop.
@@ -1109,8 +1244,24 @@ const (
 // document type declaration cut that runs to the end of the input, and
 // reports whether that made a token.
 func (s *Scanner) unterminatedMode() bool {
-	if s.mode == modeDoctype {
+	switch s.mode {
+	case modeTag, modeEndTag, modePI:
+		// What is kept of the tag is left out; a processing instruction
+		// was handed out, or passed over, at its cut.
+		if s.mode != modePI {
+			s.Stats.TagsCut++
+		}
 		s.mode = modeNormal
+		s.repairAt(s.ct.start, "unexpected end of input")
+		return false
+	case modeDoctype:
+		s.mode = modeNormal
+		if !s.tokens {
+			// Passed over, as one that fits and runs to the end is
+			// kept as text: a repair.
+			s.repairAt(s.ct.start, "unexpected end of input")
+			return false
+		}
 		// It ends there, as doctypeEnd ends one at a clean end: a
 		// repair where it is inside a literal, a comment or a
 		// processing instruction, else markup cut off at the end.
@@ -1447,8 +1598,24 @@ func chunkEnd(b []byte, n int) int {
 		return 0
 	}
 	n = afterSpace(b, n)
-	for n > 0 && !utf8.RuneStart(b[n]) {
-		n--
+	// Back to the start of a character the cut would split: one that
+	// starts in the three bytes before n and runs past it, or may, the
+	// bytes that would tell not yet in b. A byte that continues no
+	// character, or starts none, splits nothing:
+	// v0.6.2 went back to where a character starts, over any number of
+	// bytes that continue one, to before the white space it had cut
+	// after, and a comment or CDATA section with a run of MaxChunk of
+	// them, or a window full of them after a line break, ended the scan
+	// with ErrTokenTooLarge.
+	for back := 1; back <= 3 && back <= n; back++ {
+		if c := b[n-back]; utf8.RuneStart(c) {
+			if c >= utf8.RuneSelf {
+				if _, size := utf8.DecodeRune(b[n-back:]); size > back || !utf8.FullRune(b[n-back:]) {
+					n -= back
+				}
+			}
+			break
+		}
 	}
 	if n > 0 && b[n-1] == '\r' {
 		n--
@@ -1816,8 +1983,11 @@ func (s *Scanner) doctypeCut(win []byte) scanStatus {
 }
 
 // doctypeRest passes over the rest of a document type declaration cut
-// (doctypeCut), to its end.
+// (doctypeCut, or without Markup doctypePlainCut), to its end.
 func (s *Scanner) doctypeRest() scanStatus {
+	if !s.tokens {
+		return s.doctypePlainRest()
+	}
 	n, done := s.dt.step(s.buf[s.pos:s.end], s.cleanEnd())
 	s.pos += n
 	if done {

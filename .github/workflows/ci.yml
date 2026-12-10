@@ -116,6 +116,7 @@ jobs:
           - ./xmlscan FuzzFlattenDeep
           - ./xmlscan FuzzMalformed
           - ./xmlscan FuzzMalformedAtTheEnd
+          - ./xmlscan FuzzTokenCut
           - ./cfb FuzzCFB
           - ./cfb FuzzAppendLower
           - ./vba FuzzProject
