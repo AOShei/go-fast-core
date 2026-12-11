@@ -406,9 +406,12 @@ type Location struct {
 	// format whose text is counted in characters and has no byte span a
 	// reader opens (a Word 97-2003 document's character positions, in
 	// UTF-16 code units, as Word counts them). A Location with a
-	// CharsLength and no Chars begins at character 0.
-	Chars       int64 `json:"chars,omitempty"`
-	CharsLength int64 `json:"chars_length,omitempty"`
+	// CharsLength and no Chars begins at character 0. They are 32 bits:
+	// Word keeps a character position in 32 bits (in the piece table), so
+	// they hold every position a file can state, and two of them take the
+	// word that keeps a Block at 248 bytes (TestModelLayout).
+	Chars       uint32 `json:"chars,omitempty"`
+	CharsLength uint32 `json:"chars_length,omitempty"`
 	// Anchor is an identifier the source itself gives the block, stable
 	// for as long as the source is: a Word paragraph id, an HTML id
 	// attribute, the fragment of an e-book link. It is what a citation
