@@ -9,9 +9,11 @@ import (
 
 // Elements nested deeper than MaxDepth with Options.DeepNames: each is
 // given as a Start and an End token with its name, and none is pushed on
-// the stack. over counts those open; deepDecl is over at the outermost of
-// them that declares namespaces, which are not read, so that the names
-// inside it are in SpaceUnknown until it ends.
+// the stack. over counts those open, and deep with it, which Depth adds
+// (deep stays 0 without DeepNames, where over counts elements Depth does
+// not); deepDecl is over at the outermost of them that declares
+// namespaces, which are not read, so that the names inside it are in
+// SpaceUnknown until it ends.
 
 // deepStart reads the start tag of an element past the bound, b[:i], whose
 // name, written with a colon at colon (or -1), and attributes are read.
@@ -53,6 +55,7 @@ func (s *Scanner) deepStart(b, name []byte, colon, i int, selfClose, declares bo
 		}
 	}
 	s.over++
+	s.deep++
 	s.Stats.DeepNamed++
 	if decls > 0 {
 		s.Stats.DeepBindings += decls
@@ -77,7 +80,12 @@ func (s *Scanner) deepStart(b, name []byte, colon, i int, selfClose, declares bo
 	s.qname, s.local = q, localOf(q, int32(qcolon))
 	s.bind, s.space = bind, s.spaceOf(bind)
 	s.pos += i
-	s.pendingEnd = selfClose
+	if selfClose {
+		// Its End is given by Next as a closing one, the same token
+		// pendingEnd would give, off the path every other tag takes.
+		s.closing++
+		s.deepEnded = true
+	}
 	s.kind = Start
 	return emitted // markup sets the span
 }
@@ -105,6 +113,18 @@ func (s *Scanner) deepEnd(name []byte) {
 	s.kind = End
 }
 
+// deepClose closes the innermost element open past the bound for a
+// closing End: an empty-element tag's, with the name and namespace of its
+// Start, or one left open where the input ends, with no name.
+func (s *Scanner) deepClose() {
+	if s.deepEnded {
+		s.deepEnded = false
+		s.deepClosed()
+		return
+	}
+	s.deepUnnamed()
+}
+
 // deepUnnamed closes the innermost element open past the bound where the
 // input ends (Recover): its End token has no name.
 func (s *Scanner) deepUnnamed() {
@@ -115,6 +135,7 @@ func (s *Scanner) deepUnnamed() {
 // deepClosed counts the innermost element open past the bound closed.
 func (s *Scanner) deepClosed() {
 	s.over--
+	s.deep--
 	if s.over < s.deepDecl {
 		s.deepDecl = 0
 	}

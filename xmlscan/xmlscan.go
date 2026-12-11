@@ -572,6 +572,7 @@ type Scanner struct {
 	closing   int   // elements still to be closed by a recovered end tag
 	over      int   // open elements beyond maxDepth
 	deepDecl  int   // with deepNames: over at the outermost open element beyond maxDepth that declares namespaces, or 0
+	deep      int   // with deepNames: over, which Depth adds; 0 without it
 	interrupt func() error
 	skips     int // constructs passed over without a token
 	maxValue  int
@@ -597,6 +598,7 @@ type Scanner struct {
 	read       []readValue // values of attrs decoded or cut
 	tag        []byte      // the current start tag, which attrs index
 	pendingEnd bool        // an empty-element tag still owes its End
+	deepEnded  bool        // with deepNames: the next End, a closing one, is that of an empty-element tag past the bound
 
 	stack     []elem
 	names     []byte // qualified names of the open elements
@@ -755,7 +757,7 @@ func (s *Scanner) reset(opts *Options) {
 	if cap(s.tagBuf) > DefaultBufferSize {
 		s.tagBuf = nil // a tag cut at a large limit: not kept for the next input
 	}
-	s.kind, s.pendingEnd, s.converted, s.started, s.doctyped = EOF, false, false, false, false
+	s.kind, s.pendingEnd, s.deepEnded, s.converted, s.started, s.doctyped = EOF, false, false, false, false, false
 	s.ended, s.outside, s.cdataOut, s.dashes, s.tagc = false, false, false, false, tagCounts{}
 	s.Stats = Stats{}
 	// No view of the stream read before is left for the first tokens
@@ -772,7 +774,7 @@ func (s *Scanner) reset(opts *Options) {
 	}
 	s.attrs, s.scratch, s.attrBuf, s.tag, s.read = s.attrs[:0], s.scratch[:0], s.attrBuf[:0], nil, s.read[:0]
 	s.frames, s.attrNested = s.frames[:0], s.attrNested[:0]
-	s.closing, s.over, s.deepDecl, s.skips, s.cutBrackets = 0, 0, 0, 0, 0
+	s.closing, s.over, s.deepDecl, s.deep, s.skips, s.cutBrackets = 0, 0, 0, 0, 0, 0
 
 	s.maxDepth, s.maxToken, s.maxAttrs, s.maxEntity = DefaultMaxDepth, DefaultMaxTokenBytes, DefaultMaxAttrs, DefaultMaxEntityDepth
 	s.maxValue = 0
@@ -860,12 +862,7 @@ func (s *Scanner) InEntity() bool { return len(s.frames) > 0 }
 // includes that element; after an End token it does not. With
 // Options.DeepNames it counts the elements open past MaxDepth too; without
 // it, elements read as part of their ancestor are not counted.
-func (s *Scanner) Depth() int {
-	if s.deepNames {
-		return len(s.stack) + s.over
-	}
-	return len(s.stack)
-}
+func (s *Scanner) Depth() int { return len(s.stack) + s.deep }
 
 // Kind returns the kind of the current token, as last returned by Next.
 func (s *Scanner) Kind() Kind { return s.kind }
@@ -1144,13 +1141,7 @@ func (s *Scanner) Next() Kind {
 	}
 	if s.pendingEnd {
 		s.pendingEnd = false
-		if s.over > 0 {
-			// An empty-element tag past the bound (DeepNames): its End
-			// has the name, and the namespace, of its Start.
-			s.deepClosed()
-		} else {
-			s.pop()
-		}
+		s.pop()
 		s.kind = End
 		s.tokStart = s.tokEnd
 		return End
@@ -1161,7 +1152,7 @@ func (s *Scanner) Next() Kind {
 	if s.closing > 0 {
 		s.closing--
 		if s.over > 0 {
-			s.deepUnnamed()
+			s.deepClose() // DeepNames
 		} else {
 			s.pop()
 		}
@@ -2621,30 +2612,7 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 			s.fail(fmt.Errorf("%w (limit %d) at byte %d", ErrDepth, s.maxDepth, s.here()))
 			return failed
 		}
-		if s.deepNames {
-			return s.deepStart(b, name, colon, i, selfClose, declares)
-		}
-		// Too deep: read as part of the ancestor.
-		if s.namesHigh {
-			s.highNames(b, name)
-		}
-		if colon >= 0 {
-			s.elemQName(name, colon)
-		}
-		s.tag = b[:i]
-		if s.prefixed {
-			s.attrQNames()
-		}
-		if len(s.attrs) > 1 {
-			s.dupAttrs(false)
-		}
-		s.Stats.Flattened++
-		if !selfClose {
-			s.over++
-		}
-		s.pos += i
-		s.attrs = s.attrs[:0]
-		return skipped
+		return s.tooDeep(b, len(name), colon, i, selfClose, declares)
 	}
 push:
 	s.tag = b[:i]
@@ -2673,6 +2641,38 @@ declared:
 	s.pendingEnd = selfClose
 	s.kind = Start
 	return emitted // markup sets the span
+}
+
+// tooDeep reads the start tag of an element nested deeper than MaxDepth,
+// b[:i], whose name, b[1:1+n], is written with a colon at colon (or -1).
+// It is a function of its own, and the name is passed as a length, so as
+// to cost startTag, on the path every start tag takes, as little as can be.
+func (s *Scanner) tooDeep(b []byte, n, colon, i int, selfClose, declares bool) scanStatus {
+	name := b[1 : 1+n]
+	if s.deepNames {
+		return s.deepStart(b, name, colon, i, selfClose, declares)
+	}
+	// Too deep: read as part of the ancestor.
+	if s.namesHigh {
+		s.highNames(b, name)
+	}
+	if colon >= 0 {
+		s.elemQName(name, colon)
+	}
+	s.tag = b[:i]
+	if s.prefixed {
+		s.attrQNames()
+	}
+	if len(s.attrs) > 1 {
+		s.dupAttrs(false)
+	}
+	s.Stats.Flattened++
+	if !selfClose {
+		s.over++
+	}
+	s.pos += i
+	s.attrs = s.attrs[:0]
+	return skipped
 }
 
 // attrBind resolves the prefix of an attribute that is read. In

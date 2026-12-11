@@ -303,6 +303,36 @@ func TestDeepNamesSkip(t *testing.T) {
 	}
 }
 
+// An empty-element tag past the bound gives a Start and an End with its
+// name, Depth counting it after the Start and not after the End, whether
+// Skip is called on its Start or not, and where the input ends right after
+// it, the elements left open are closed after its End.
+func TestDeepNamesEmptyElement(t *testing.T) {
+	in := `<r><a><b><e x="1"/><f/>t</b></a></r>`
+	eachWay(t, []byte(in), &Options{MaxDepth: 2, DeepNames: true}, func(way string, s *Scanner) {
+		got, err := dumpDeep(s)
+		if want := `<r@0{}#1> <a@0{}#2> <b@0{}#3> <e@0{}#4 x@0="1"> </e@0{}#3> <f@0{}#4> </f@0{}#3> "t" </b@0{}#2> </a@0{}#1> </r@0{}#0>`; err != nil || got != want {
+			t.Errorf("%s: got\n%s %v\nwant\n%s", way, got, err, want)
+		}
+	})
+	s := NewBytes([]byte(in), &Options{MaxDepth: 2, DeepNames: true})
+	for s.Next() != Start || string(s.Name()) != "e" {
+	}
+	if !s.Skip() || s.Depth() != 3 {
+		t.Fatalf("skip: depth %d, %v", s.Depth(), s.Err())
+	}
+	if s.Next() != Start || string(s.Name()) != "f" || s.Depth() != 4 {
+		t.Fatalf("after skip: %v %s %d", s.Kind(), s.Name(), s.Depth())
+	}
+	cut := `<r><a><b><e/>`
+	eachWay(t, []byte(cut), &Options{MaxDepth: 2, DeepNames: true, Recover: true}, func(way string, s *Scanner) {
+		got, err := dumpDeep(s)
+		if want := `<r@0{}#1> <a@0{}#2> <b@0{}#3> <e@0{}#4> </e@0{}#3> <@2{}#2> </a@0{}#1> </r@0{}#0>`; err != nil || strings.ReplaceAll(got, "</@", "<@") != want {
+			t.Errorf("%s: got\n%s %v\nwant\n%s", way, got, err, want)
+		}
+	})
+}
+
 // Tags past the bound longer than the token limit are cut as any tag is.
 func TestDeepNamesTagsCut(t *testing.T) {
 	long := strings.Repeat("n", 40)
