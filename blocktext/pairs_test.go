@@ -32,7 +32,7 @@ func TestAppendClean(t *testing.T) {
 func TestRandomPairs(t *testing.T) {
 	r := rand.New(rand.NewPCG(9, 10))
 	for i := range 20000 {
-		if err := randomPair(r, i); err != "" {
+		if err := randomPair(r, i, i%5 == 4); err != "" {
 			t.Fatal(err)
 		}
 	}
@@ -43,7 +43,7 @@ func FuzzPairs(f *testing.F) {
 	f.Add(uint64(1), uint64(2))
 	f.Add(uint64(3), uint64(4))
 	f.Fuzz(func(t *testing.T, a, c uint64) {
-		if err := randomPair(rand.New(rand.NewPCG(a, c)), 0); err != "" {
+		if err := randomPair(rand.New(rand.NewPCG(a, c)), 0, (a^c)%5 == 4); err != "" {
 			t.Fatal(err)
 		}
 	})
@@ -60,15 +60,21 @@ type piece struct {
 	display gofastcore.Display
 }
 
-func randomPair(r *rand.Rand, seed int) string {
+// stated sets KeepStated on both builders; it is not drawn from r, so
+// that the seeds give the cases they gave.
+func randomPair(r *rand.Rand, seed int, stated bool) string {
 	var a, b Builder
 	a.KeepIndent, a.KeepTrailing = r.IntN(4) == 0, r.IntN(4) == 0
 	if r.IntN(2) == 0 {
 		a.Flags = clean.Ligatures
 	}
 	b.KeepIndent, b.KeepTrailing, b.Flags = a.KeepIndent, a.KeepTrailing, a.Flags
+	a.KeepStated, b.KeepStated = stated, stated
+	if stated && seed%2 == 0 {
+		a.KeepIndent, b.KeepIndent = true, true
+	}
 	var log strings.Builder
-	fmt.Fprintf(&log, "indent=%v trailing=%v flags=%d: ", a.KeepIndent, a.KeepTrailing, a.Flags)
+	fmt.Fprintf(&log, "indent=%v trailing=%v stated=%v flags=%d: ", a.KeepIndent, a.KeepTrailing, stated, a.Flags)
 	type open struct{ ha, hb Span }
 	var opens []open
 	var pa, pb [][]piece // the blocks of each, grouped by Finish
@@ -175,7 +181,7 @@ func randomPair(r *rand.Rand, seed int) string {
 	}
 	for i := range pa {
 		for _, p := range pa[i] {
-			if err := checkPiece(p, a.KeepIndent, a.KeepTrailing, a.Flags); err != "" {
+			if err := checkPiece(p, a.KeepIndent, a.KeepTrailing || stated, a.Flags); err != "" {
 				return fail("%s", err)
 			}
 		}

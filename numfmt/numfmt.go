@@ -27,6 +27,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // maxCodeLength bounds a format code. Excel's own limit is 255 characters.
@@ -762,6 +763,50 @@ func (f *Format) Text(dst []byte, text string) ([]byte, Result) {
 		// The format replaces the text with its own, or with nothing.
 		dst = append(dst[:start], text...)
 		return dst, Blank
+	}
+	return dst, Shown
+}
+
+// TextKept is Text for a reader that keeps a cell's text as the file
+// writes it: the cell's text is kept as it is, space at its ends
+// included, and the space the format adds before or after it (padding, a
+// literal space) is not written at the ends, as for numbers. A format
+// that shows no text gives its own text with no space at the ends.
+func (f *Format) TextKept(dst []byte, text string) ([]byte, Result) {
+	if f.text == nil {
+		return append(dst, text...), Shown
+	}
+	start := len(dst)
+	shows := false
+	at, end := 0, 0 // where the cell's text is
+	for _, t := range f.text.toks {
+		switch t.kind {
+		case tokLiteral:
+			dst = append(dst, t.text...)
+		case tokPad:
+			dst = append(dst, ' ')
+		case tokText, tokGeneral:
+			if !shows { // once, as for numbers
+				at = len(dst)
+				dst = append(dst, text...)
+				end = len(dst)
+			}
+			shows = true
+		}
+	}
+	if !shows && strings.TrimSpace(text) != "" {
+		// The format replaces the text with its own, or with nothing.
+		dst = append(dst[:start], text...)
+		return dst, Blank
+	}
+	if !shows || at == end {
+		// The format's own text alone: no space at its ends.
+		t := bytes.TrimFunc(dst[start:], unicode.IsSpace)
+		return append(dst[:start], t...), Shown
+	}
+	dst = dst[:end+len(bytes.TrimRightFunc(dst[end:], unicode.IsSpace))]
+	if lead := len(dst[start:at]) - len(bytes.TrimLeftFunc(dst[start:at], unicode.IsSpace)); lead > 0 {
+		dst = append(dst[:start], dst[start+lead:]...)
 	}
 	return dst, Shown
 }

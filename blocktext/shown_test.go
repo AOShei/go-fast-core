@@ -18,7 +18,7 @@ import (
 func TestShownText(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 12))
 	for i := range 50000 {
-		if err := randomShown(r, i); err != "" {
+		if err := randomShown(r, i, i%5 == 4); err != "" {
 			t.Fatal(err)
 		}
 	}
@@ -29,7 +29,7 @@ func FuzzShown(f *testing.F) {
 		f.Add(uint64(i), uint64(i*7+1))
 	}
 	f.Fuzz(func(t *testing.T, a, b uint64) {
-		if err := randomShown(rand.New(rand.NewPCG(a, b)), 0); err != "" {
+		if err := randomShown(rand.New(rand.NewPCG(a, b)), 0, (a^b)%5 == 4); err != "" {
 			t.Fatal(err)
 		}
 	})
@@ -80,11 +80,18 @@ func TestShownCases(t *testing.T) {
 	}
 }
 
-func randomShown(r *rand.Rand, seed int) string {
+// stated sets KeepStated on both builders; it is not drawn from r, so
+// that the seeds give the cases they gave.
+func randomShown(r *rand.Rand, seed int, stated bool) string {
 	var all, shown Builder
 	indent, trailing := r.IntN(4) == 0, r.IntN(4) == 0
 	all.KeepIndent, all.KeepTrailing = indent, trailing
 	shown.KeepIndent, shown.KeepTrailing = indent, trailing
+	all.KeepStated, shown.KeepStated = stated, stated
+	if stated && seed%2 == 0 {
+		indent = true
+		all.KeepIndent, shown.KeepIndent = true, true
+	}
 	if r.IntN(2) == 0 {
 		all.Flags = 2
 		shown.Flags = 2
@@ -175,7 +182,7 @@ func randomShown(r *rand.Rand, seed int) string {
 	want, _, _ := shown.Finish()
 	pieces = append(pieces, gofastcore.Block{Text: text, Spans: spans, Display: display})
 	kind := gofastcore.KindParagraph
-	if indent || trailing {
+	if indent || trailing || stated {
 		kind = gofastcore.KindCode
 	}
 	var got []string
@@ -188,7 +195,7 @@ func randomShown(r *rand.Rand, seed int) string {
 			p.Finish()
 			doc.Parts = append(doc.Parts, p)
 			if err := doc.Validate(); err != nil {
-				return fmt.Sprintf("%d: indent=%v trailing=%v: %s\n%q %+v: %v", seed, indent, trailing, log.String(), blk.Text, blk.Spans, err)
+				return fmt.Sprintf("%d: indent=%v trailing=%v stated=%v: %s\n%q %+v: %v", seed, indent, trailing, stated, log.String(), blk.Text, blk.Spans, err)
 			}
 		}
 		got = append(got, blk.DisplayedText(gofastcore.DisplayAny))
@@ -202,7 +209,7 @@ func randomShown(r *rand.Rand, seed int) string {
 		return ""
 	}
 	if got[0] != want && !(got[0] == "" && strings.TrimSpace(want) == "") && !(!deletable(want, text, spans) && swapped(got[0], want)) {
-		return fmt.Sprintf("%d: indent=%v trailing=%v: %s\n%q %+v shows %q, want %q", seed, indent, trailing, log.String(), text, spans, got[0], want)
+		return fmt.Sprintf("%d: indent=%v trailing=%v stated=%v: %s\n%q %+v shows %q, want %q", seed, indent, trailing, stated, log.String(), text, spans, got[0], want)
 	}
 	return ""
 }
