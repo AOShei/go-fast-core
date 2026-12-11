@@ -12,7 +12,9 @@ import (
 // (NamesCut), namespace declarations not read (BindingsCut), references
 // kept as written because expanding them would pass a bound
 // (EntitiesCut), elements nested deeper than MaxDepth read as part of
-// their ancestor (Flattened), and constructs longer than MaxTokenBytes:
+// their ancestor (Flattened) or given as tokens with their end tags not
+// matched (DeepNamed), namespace declarations of such elements not read
+// (DeepBindings), and constructs longer than MaxTokenBytes:
 // document type declarations (DoctypesCut), tags (TagsCut) and processing
 // instructions (PIsCut) cut there, and references kept as written
 // (RefsCut). Repairs and replaced characters are not cuts.
@@ -21,14 +23,14 @@ import (
 // at severity error, as every cut a bound makes is reported (core README,
 // Bounded input), with CutMessage as its message.
 func (st *Stats) Cuts() int {
-	return st.AttrsCut + st.ValuesCut + st.NamesCut + st.BindingsCut + st.EntitiesCut + st.Flattened + st.DoctypesCut +
-		st.TagsCut + st.PIsCut + st.RefsCut
+	return st.AttrsCut + st.ValuesCut + st.NamesCut + st.BindingsCut + st.EntitiesCut + st.Flattened + st.DeepNamed + st.DeepBindings +
+		st.DoctypesCut + st.TagsCut + st.PIsCut + st.RefsCut
 }
 
 // cutCounts lists the counts Cuts adds up.
-func (st *Stats) cutCounts() [10]*int {
-	return [10]*int{&st.AttrsCut, &st.ValuesCut, &st.NamesCut, &st.BindingsCut, &st.EntitiesCut, &st.Flattened, &st.DoctypesCut,
-		&st.TagsCut, &st.PIsCut, &st.RefsCut}
+func (st *Stats) cutCounts() [12]*int {
+	return [12]*int{&st.AttrsCut, &st.ValuesCut, &st.NamesCut, &st.BindingsCut, &st.EntitiesCut, &st.Flattened, &st.DeepNamed, &st.DeepBindings,
+		&st.DoctypesCut, &st.TagsCut, &st.PIsCut, &st.RefsCut}
 }
 
 // AddCuts adds each of o's counts that Cuts adds up to st's: what the
@@ -82,6 +84,8 @@ func (st *Stats) CutMessage() string {
 	add(st.BindingsCut, "namespace declaration not read", "namespace declarations not read")
 	add(st.EntitiesCut, "entity reference kept as written, not expanded", "entity references kept as written, not expanded")
 	add(st.Flattened, "element nested too deep read as part of its ancestor", "elements nested too deep read as part of their ancestor")
+	add(st.DeepNamed, "element nested too deep read without its end tag matched to its start tag", "elements nested too deep read without their end tags matched to their start tags")
+	add(st.DeepBindings, "namespace declaration of an element nested too deep not read", "namespace declarations of elements nested too deep not read")
 	add(st.DoctypesCut, "document type declaration cut to the token limit", "document type declarations cut to the token limit")
 	add(st.TagsCut, "tag longer than the token limit cut", "tags longer than the token limit cut")
 	add(st.PIsCut, "processing instruction cut to the token limit", "processing instructions cut to the token limit")

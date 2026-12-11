@@ -42,7 +42,9 @@
 //     nested deeper than Options.MaxDepth are read as part of their
 //     ancestor (their tags passed over, their text kept); a prefix not
 //     declared is a namespace not known (SpaceUnknown). Options.FlattenDeep
-//     reads elements nested too deep that way and nothing else.
+//     reads elements nested too deep that way and nothing else;
+//     Options.DeepNames gives them as tokens with their names instead,
+//     in memory that does not grow with their depth.
 //   - Comments, processing instructions and the document type declaration
 //     are tokens with Options.Markup; otherwise they are passed over, and
 //     a document type declaration is accepted only if it declares nothing
@@ -118,8 +120,8 @@ var (
 	// the root element has begun or after another is passed over and
 	// counted (RuleDoctype, Stats.InternalSubsets).
 	ErrDTD = errors.New("xmlscan: a document type declaration with an internal subset is not accepted")
-	// ErrDepth: without Options.Recover or Options.FlattenDeep, elements
-	// nested deeper than Options.MaxDepth.
+	// ErrDepth: without Options.Recover, Options.FlattenDeep or
+	// Options.DeepNames, elements nested deeper than Options.MaxDepth.
 	ErrDepth = errors.New("xmlscan: elements nested too deeply")
 	// ErrTokenTooLarge is not returned: a construct longer than
 	// Options.MaxTokenBytes is cut there and counted in Stats (TagsCut,
@@ -160,7 +162,8 @@ type Options struct {
 	Spaces map[string]Space
 	// MaxDepth bounds element nesting. Deeper is ErrDepth, or, with
 	// Recover or FlattenDeep, an element read as part of its ancestor and
-	// counted in Stats.Flattened. Zero means DefaultMaxDepth.
+	// counted in Stats.Flattened, or, with DeepNames, an element given as
+	// tokens and counted in Stats.DeepNamed. Zero means DefaultMaxDepth.
 	MaxDepth int
 	// MaxTokenBytes bounds the size of one tag, processing instruction,
 	// document type declaration or reference, read from a reader or from
@@ -212,6 +215,27 @@ type Options struct {
 	// not kept, so end tags are counted, not matched to their start tags,
 	// and prefixes are not looked up.
 	FlattenDeep bool
+	// DeepNames gives each element nested deeper than MaxDepth as a Start
+	// and an End token with its name, where FlattenDeep passes over its
+	// tags, and reads on past them as FlattenDeep does (it implies
+	// FlattenDeep): text and attributes are read as any element's, and
+	// input nested no deeper than MaxDepth is read the same with it as
+	// without it. Such elements are not kept on the scanner's stack, so
+	// the memory it takes is the same however deep they nest; each is
+	// counted in Stats.DeepNamed, not in Stats.Flattened. Depth counts
+	// them. Their end tags are counted, not matched: an end tag past the
+	// bound closes the innermost element open there, whatever its name,
+	// and its End token has the name the end tag writes. Their prefixes
+	// are resolved with the namespace declarations in force at the bound;
+	// a prefix not declared there is a namespace not known with Recover,
+	// and ends the scan with ErrSyntax without it, as for any element.
+	// The namespace declarations they make are not read, as there is no
+	// room to keep them: each is counted in Stats.DeepBindings, and the
+	// element that makes them, and every element and prefixed attribute
+	// inside it, is in SpaceUnknown, its URI empty, until it ends. An
+	// element left open past the bound at the end of the input is closed,
+	// with Recover, by an End token with no name, in SpaceUnknown.
+	DeepNames bool
 	// Markup makes comments, processing instructions and the document
 	// type declaration tokens (Comment, PI, Doctype). Without it they are
 	// passed over, and a document type declaration is accepted only if it
@@ -272,8 +296,17 @@ type Stats struct {
 	// reference without its semicolon, a "&" that starts none). Malformed
 	// counts those references too.
 	Repairs int
-	// Flattened counts elements nested deeper than Options.MaxDepth.
+	// Flattened counts elements nested deeper than Options.MaxDepth read
+	// as part of their ancestor (Options.FlattenDeep, Options.Recover).
 	Flattened int
+	// DeepNamed counts elements nested deeper than Options.MaxDepth given
+	// as tokens with Options.DeepNames, whose end tags are counted, not
+	// matched to their start tags.
+	DeepNamed int
+	// DeepBindings counts namespace declarations of elements nested
+	// deeper than Options.MaxDepth not read (Options.DeepNames): the names
+	// inside such an element are in SpaceUnknown.
+	DeepBindings int
 	// AttrsCut counts attributes past Options.MaxAttrs.
 	AttrsCut int
 	// EntitiesCut counts references kept as written because expanding
@@ -502,6 +535,7 @@ type Scanner struct {
 
 	recover    bool
 	flatten    bool // Options.FlattenDeep
+	deepNames  bool // Options.DeepNames
 	tokens     bool // Options.Markup
 	spans      bool // Options.Spans
 	decoded    bool
@@ -537,6 +571,7 @@ type Scanner struct {
 	expLeft   int64 // expansion bytes left; negative once a reference was refused
 	closing   int   // elements still to be closed by a recovered end tag
 	over      int   // open elements beyond maxDepth
+	deepDecl  int   // with deepNames: over at the outermost open element beyond maxDepth that declares namespaces, or 0
 	interrupt func() error
 	skips     int // constructs passed over without a token
 	maxValue  int
@@ -737,15 +772,15 @@ func (s *Scanner) reset(opts *Options) {
 	}
 	s.attrs, s.scratch, s.attrBuf, s.tag, s.read = s.attrs[:0], s.scratch[:0], s.attrBuf[:0], nil, s.read[:0]
 	s.frames, s.attrNested = s.frames[:0], s.attrNested[:0]
-	s.closing, s.over, s.skips, s.cutBrackets = 0, 0, 0, 0
+	s.closing, s.over, s.deepDecl, s.skips, s.cutBrackets = 0, 0, 0, 0, 0
 
 	s.maxDepth, s.maxToken, s.maxAttrs, s.maxEntity = DefaultMaxDepth, DefaultMaxTokenBytes, DefaultMaxAttrs, DefaultMaxEntityDepth
 	s.maxValue = 0
 	s.spaces, s.resolve, s.baseOffset, s.interrupt = nil, nil, 0, nil
 	s.recover, s.tokens, s.decoded, s.spans, s.expLeft = false, false, false, false, 0
-	s.flatten = false
+	s.flatten, s.deepNames = false, false
 	if opts != nil {
-		s.flatten = opts.FlattenDeep
+		s.flatten, s.deepNames = opts.FlattenDeep || opts.DeepNames, opts.DeepNames
 		s.spaces, s.resolve, s.baseOffset, s.interrupt = opts.Spaces, opts.Resolve, opts.BaseOffset, opts.Interrupt
 		s.recover, s.tokens, s.decoded, s.spans = opts.Recover, opts.Markup, opts.Decoded, opts.Spans
 		if opts.MaxDepth > 0 {
@@ -822,8 +857,15 @@ func (s *Scanner) Span() (start, end int64) { return s.tokStart, s.tokEnd }
 func (s *Scanner) InEntity() bool { return len(s.frames) > 0 }
 
 // Depth returns the number of open elements. After a Start token it
-// includes that element; after an End token it does not.
-func (s *Scanner) Depth() int { return len(s.stack) }
+// includes that element; after an End token it does not. With
+// Options.DeepNames it counts the elements open past MaxDepth too; without
+// it, elements read as part of their ancestor are not counted.
+func (s *Scanner) Depth() int {
+	if s.deepNames {
+		return len(s.stack) + s.over
+	}
+	return len(s.stack)
+}
 
 // Kind returns the kind of the current token, as last returned by Next.
 func (s *Scanner) Kind() Kind { return s.kind }
@@ -1102,7 +1144,13 @@ func (s *Scanner) Next() Kind {
 	}
 	if s.pendingEnd {
 		s.pendingEnd = false
-		s.pop()
+		if s.over > 0 {
+			// An empty-element tag past the bound (DeepNames): its End
+			// has the name, and the namespace, of its Start.
+			s.deepClosed()
+		} else {
+			s.pop()
+		}
 		s.kind = End
 		s.tokStart = s.tokEnd
 		return End
@@ -1112,7 +1160,11 @@ func (s *Scanner) Next() Kind {
 	}
 	if s.closing > 0 {
 		s.closing--
-		s.pop()
+		if s.over > 0 {
+			s.deepUnnamed()
+		} else {
+			s.pop()
+		}
 		s.kind = End
 		s.tokStart = s.tokEnd
 		return End
@@ -1148,8 +1200,15 @@ func (s *Scanner) Next() Kind {
 					return EOF
 				}
 				s.closing = len(s.stack) - 1
-				s.over = 0
-				s.pop()
+				if s.deepNames && s.over > 0 {
+					// The elements open past the bound are closed
+					// first, with End tokens of no name.
+					s.closing += s.over
+					s.deepUnnamed()
+				} else {
+					s.over = 0
+					s.pop()
+				}
 				s.kind = End
 				s.tokStart, s.tokEnd = s.here(), s.here()
 				return End
@@ -2390,9 +2449,17 @@ func (s *Scanner) endTag(b []byte) scanStatus {
 		s.endTagFlaws(b[2+len(name) : i])
 	}
 	if s.over > 0 {
+		s.pos += i + 1
+		if s.deepNames {
+			// The innermost element open past the bound ends.
+			s.deepEnd(name)
+			if s.spans {
+				s.tokStart, s.tokEnd = s.at(from), s.hereEnd()
+			}
+			return emitted
+		}
 		// Inside elements read as part of their ancestor.
 		s.over--
-		s.pos += i + 1
 		return skipped
 	}
 	matched := len(s.stack) - 1
@@ -2554,6 +2621,9 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 			s.fail(fmt.Errorf("%w (limit %d) at byte %d", ErrDepth, s.maxDepth, s.here()))
 			return failed
 		}
+		if s.deepNames {
+			return s.deepStart(b, name, colon, i, selfClose, declares)
+		}
 		// Too deep: read as part of the ancestor.
 		if s.namesHigh {
 			s.highNames(b, name)
@@ -2613,6 +2683,11 @@ declared:
 // The prefix xmlns, which declares, is not looked up as a namespace.
 func (s *Scanner) attrBind(a *attr) (b int32, ok bool) {
 	prefix := s.attrPrefix(a)
+	if s.deepDecl > 0 && s.over > 0 && len(prefix) > 0 && string(prefix) != "xmlns" && string(prefix) != "xml" {
+		// An attribute of an element past the bound, inside one that
+		// declares namespaces not read (DeepNames).
+		return bindUndeclared, true
+	}
 	b = s.resolveBind(prefix, false)
 	if b != bindUndeclared || s.recover || string(prefix) == "xmlns" {
 		return b, true
@@ -3891,7 +3966,7 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 // element had been read token by token. With Recover or Resolve, where
 // what is inside can change the structure, Skip reads it token by token.
 func (s *Scanner) Skip() bool {
-	depth := len(s.stack)
+	depth := s.Depth()
 	s.skipping = !s.recover && s.resolve == nil
 	if s.skipping {
 		// Nothing inside is counted as breaking a rule: what is read of
@@ -3900,7 +3975,7 @@ func (s *Scanner) Skip() bool {
 		defer func() { s.Stats.Malformed = m }()
 	}
 	defer func() { s.skipping = false }()
-	for len(s.stack) >= depth {
+	for s.Depth() >= depth {
 		if s.Next() == EOF {
 			return false
 		}
@@ -3911,8 +3986,8 @@ func (s *Scanner) Skip() bool {
 // AppendText reads to the end of the element whose Start token is current
 // and appends all character data inside it, at any depth, to dst.
 func (s *Scanner) AppendText(dst []byte) []byte {
-	depth := len(s.stack)
-	for len(s.stack) >= depth {
+	depth := s.Depth()
+	for s.Depth() >= depth {
 		switch s.Next() {
 		case Text:
 			dst = append(dst, s.text...)

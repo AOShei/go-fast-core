@@ -29,6 +29,7 @@
 ./xmlscan FuzzXMLScanner
 ./xmlscan FuzzSkip
 ./xmlscan FuzzFlattenDeep
+./xmlscan FuzzDeepNames
 ./xmlscan FuzzMalformed
 ./xmlscan FuzzMalformedAtTheEnd
 ./xmlscan FuzzTokenCut
