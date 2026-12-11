@@ -2,6 +2,11 @@
 
 The module version is the Go module's tag. The schema version is the `schema_version` every document carries; it changes only when a field is removed or its meaning changes (README, "Schema evolution").
 
+## Unreleased
+
+- **New `Options.UnusedMasters` and flag `-unused-masters`: the masters, layouts and master pages of a presentation that no slide or page uses are read only when asked** (README, The model, "Data the file stores and never shows", and Commands; `AddUnusedMastersFlag`). v0.6.6 added the stored kind `master` for their content. No slide shows it, and reading it costs time: in go-fast-ooxml, 28 percent more instructions over the development .pptx files. go-fast-ooxml, go-fast-msbin and go-fast-odf read it under this one option, off by default, so that a .pptx, a .ppt and an .odp of the same presentation give the same output (Andrew's decision, 2026-12-11). The option is passed down to embedded documents, as `Spans` is. `AddUnusedMastersFlag` defines the flag the commands that read presentations share, as `AddKeyFlag` defines `-key`; its help says that Markdown and text show such content with `-stored` or `-stored=master`. The README's entry for `master` and its row for pptx, ppt and odp say that it is given only with the option. `TestUnusedMastersFlag`, `TestUnusedMastersOffByDefault`.
+- The schema stays 0.4: no field of the document is added, removed or changed.
+
 ## v0.6.6 (schema 0.4)
 
 - **New stored kind `master`: the content of a presentation's master, layout or master page that no slide or page uses** (README, The model, "Data the file stores and never shows"; `StoredMaster`). A template's masters and layouts, and those a presentation keeps that none of its slides uses, hold text, pictures and tables a person sees in the program's master view, and the libraries read them nowhere. They now go in the stored part, as a slide that used them would be given them, with the master's or layout's name in `name`; the actions of their shapes are there as `macro`. `StoredKindNames()` lists it, so `Validate` accepts it and `-stored=master` selects it. `TestStoredMaster`. Andrew's decision on A15 (2026-12-11).

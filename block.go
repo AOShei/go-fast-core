@@ -279,8 +279,9 @@ const (
 	// master page that no slide or page uses (a template's): its text,
 	// pictures and tables as a slide that used it would be given them,
 	// with the master's or layout's name in Attrs[AttrName], in the stored
-	// part, where the actions of its shapes are StoredMacro. What a master
-	// puts on a slide that uses it is given on that slide, not stored.
+	// part, where the actions of its shapes are StoredMacro. Given only
+	// when Options.UnusedMasters asks for it. What a master puts on a
+	// slide that uses it is given on that slide, not stored.
 	StoredMaster = "master"
 )
 
