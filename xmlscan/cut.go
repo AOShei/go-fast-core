@@ -348,6 +348,15 @@ func (s *Scanner) endDone() scanStatus {
 		s.Stats.TagsCut++
 	}
 	if s.over > 0 {
+		if s.deepNames {
+			// The innermost element open past the bound ends, its End
+			// with the name as kept.
+			s.deepEnd(ct.head)
+			if s.spans {
+				s.tokStart, s.tokEnd = ct.start, s.hereEnd()
+			}
+			return emitted
+		}
 		// Inside elements read as part of their ancestor.
 		s.over--
 		return skipped
@@ -774,7 +783,9 @@ func (s *Scanner) tagDone(term string) scanStatus {
 	s.pos, s.base = pos, base
 	switch st {
 	case emitted:
-		if ct.nameCut {
+		if ct.nameCut && s.over == 0 {
+			// (An element past the bound, DeepNames, is not on the
+			// stack: its end tag is not matched.)
 			s.nameFull(ct.full)
 		}
 		if s.spans {

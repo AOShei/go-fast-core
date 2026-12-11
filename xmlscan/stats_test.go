@@ -34,7 +34,8 @@ func TestStatsCuts(t *testing.T) {
 
 // TestStatsCutCounts: Cuts, AddCuts and MostCuts take in every count of
 // Stats that is a cut, and no other: each int field named ...Cut or
-// Flattened. A count added later and left out of them fails here.
+// Flattened, DeepNamed or DeepBindings. A count added later and left out
+// of them fails here.
 func TestStatsCutCounts(t *testing.T) {
 	var st Stats
 	v := reflect.ValueOf(&st).Elem()
@@ -45,7 +46,7 @@ func TestStatsCutCounts(t *testing.T) {
 			continue
 		}
 		v.Field(i).SetInt(1)
-		isCut := strings.HasSuffix(f.Name, "Cut") || f.Name == "Flattened"
+		isCut := strings.HasSuffix(f.Name, "Cut") || f.Name == "Flattened" || f.Name == "DeepNamed" || f.Name == "DeepBindings"
 		if isCut {
 			cut++
 		}
