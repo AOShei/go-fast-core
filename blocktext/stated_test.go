@@ -31,7 +31,7 @@ func TestKeepStated(t *testing.T) {
 		{"a tab stated", []op{{"\t", Keep}, {"x", Collapse}}, 0, "\tx"},
 		{"line ends kept in pre-line", []op{{"x\n", KeepLineEnds}}, 0, "x\n"},
 		{"a line break at the end", []op{{"x", Collapse}}, 1, "x\n"},
-		{"a no-break space is text", []op{{"x ", Collapse}}, 0, "x "},
+		{"a no-break space is text", []op{{"x\u00a0", Collapse}}, 0, "x\u00a0"},
 	} {
 		b := Builder{KeepIndent: true, KeepStated: true}
 		for i, o := range c.ops {
