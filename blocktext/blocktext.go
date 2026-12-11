@@ -74,9 +74,25 @@ type Builder struct {
 	// keeps its indentation; KeepTrailing keeps it at the end. Without
 	// them, both ends are trimmed.
 	KeepIndent, KeepTrailing bool
+	// KeepStated keeps the white space the file states at the end of
+	// the block, and trims what collapsing made there: what is added in
+	// Keep mode or with AppendClean, and the line breaks (LineBreak,
+	// Break, a line end in KeepLineEnds), are kept; a space Collapse or
+	// KeepLineEnds made after the last of them is not (one before it
+	// is: it is written before what follows it). With KeepIndent it
+	// keeps what is stated at both ends, as Collapse makes no white
+	// space at the start of a block. It is for the text of a spreadsheet
+	// cell, which is what the cell holds: OpenDocument's text:s and
+	// text:tab at a cell's ends are kept, and the spaces it collapses
+	// are not.
+	KeepStated bool
 
 	buf  []byte // the text, white space held back not included
 	pend []byte // white space held until text follows it
+	// stated is where the white space a file states (KeepStated) ends,
+	// as a position in buf followed by pend: moving white space between
+	// them does not move it.
+	stated int
 	// open holds the spans open: where each starts in the text as it
 	// will be once what is held is written, kept true as what is held
 	// changes.
@@ -117,7 +133,7 @@ type Span int
 
 // Reset empties the builder for a new block and forgets the spans open.
 func (b *Builder) Reset() {
-	b.buf, b.pend, b.open, b.spans, b.lastDisplay = b.buf[:0], b.pend[:0], b.open[:0], b.spans[:0], 0
+	b.buf, b.pend, b.open, b.spans, b.lastDisplay, b.stated = b.buf[:0], b.pend[:0], b.open[:0], b.spans[:0], 0, 0
 	b.shadowing, b.hide, b.watch = false, 0, false
 }
 
@@ -144,7 +160,7 @@ func (b *Builder) following() *Builder {
 		return nil
 	}
 	sh := b.shown
-	sh.Flags, sh.KeepIndent, sh.KeepTrailing = b.Flags, b.KeepIndent, b.KeepTrailing
+	sh.Flags, sh.KeepIndent, sh.KeepTrailing, sh.KeepStated = b.Flags, b.KeepIndent, b.KeepTrailing, b.KeepStated
 	return sh
 }
 
@@ -156,7 +172,7 @@ func (b *Builder) shadow() {
 	sh := b.shown
 	sh.buf = append(sh.buf[:0], b.buf...)
 	sh.pend = append(sh.pend[:0], b.pend...)
-	sh.open, sh.spans, sh.lastDisplay = sh.open[:0], sh.spans[:0], 0
+	sh.open, sh.spans, sh.lastDisplay, sh.stated = sh.open[:0], sh.spans[:0], 0, b.stated
 	b.shadowing = true
 }
 
@@ -389,6 +405,7 @@ func (b *Builder) OpenText(h Span) []byte {
 // spans open after it, and the spans recorded into it, true.
 func (b *Builder) hold(n int) {
 	b.pend = b.pend[:n]
+	b.stated = min(b.stated, len(b.buf)+n)
 	limit := len(b.buf) + n
 	for i := range b.open {
 		b.open[i].start = min(b.open[i].start, limit)
@@ -405,6 +422,8 @@ func (b *Builder) write() {
 	if len(b.pend) > 0 {
 		if len(b.buf) > 0 || b.KeepIndent {
 			b.buf = append(b.buf, b.pend...)
+		} else {
+			b.stated = 0 // dropped
 		}
 		b.pend = b.pend[:0]
 	}
@@ -449,9 +468,15 @@ func (b *Builder) space() {
 func (b *Builder) LineBreak() {
 	if sh := b.follow(); sh != nil {
 		sh.lineBreak()
+		sh.state()
 	}
 	b.lineBreak()
+	b.state()
 }
+
+// state records that the white space held back so far is stated
+// (KeepStated).
+func (b *Builder) state() { b.stated = len(b.buf) + len(b.pend) }
 
 func (b *Builder) lineBreak() {
 	n := len(b.pend)
@@ -493,6 +518,7 @@ func (b *Builder) Break() {
 		b.hold(0)
 	}
 	b.pend = append(b.pend, '\n')
+	b.state()
 }
 
 // AppendRune is Append for one character, for a reader that reads a
@@ -543,6 +569,7 @@ func (b *Builder) appendClean(t []byte) {
 		i++
 	}
 	b.pend = append(b.pend, t[:i]...)
+	b.state()
 	if i == len(t) {
 		return
 	}
@@ -553,6 +580,7 @@ func (b *Builder) appendClean(t []byte) {
 	b.write()
 	b.buf = append(b.buf, t[i:j]...)
 	b.pend = append(b.pend, t[j:]...)
+	b.state()
 }
 
 // AppendString is Append for a string. The string is read in place, not
@@ -649,6 +677,7 @@ func (b *Builder) appendModes(t []byte, m Mode) {
 						}
 						if !first && m == Keep {
 							b.pend = append(b.pend, ' ')
+							b.state()
 						} else if !first {
 							b.space()
 						}
@@ -690,9 +719,11 @@ func (b *Builder) appendModes(t []byte, m Mode) {
 				c = '\n'
 			}
 			b.pend = append(b.pend, c)
+			b.state()
 		case KeepLineEnds:
 			if c == '\n' || c == '\r' {
 				b.lineBreak()
+				b.state()
 			} else {
 				b.space()
 			}
@@ -966,7 +997,7 @@ func (b *Builder) match(w []byte, cand []int, mark, seen []bool, ranges [][2]int
 			for x++; x < len(cand) && cand[x] == q && !mark[q] && !taken(m, q); x++ {
 				q++
 			}
-			ok := p == 0 && !b.KeepIndent || q == len(mark) && !b.KeepTrailing
+			ok := p == 0 && !b.KeepIndent || q == len(mark) && !b.KeepTrailing && !b.KeepStated
 			for _, r := range ranges {
 				empty := r[0] == r[1]
 				ok = ok || r[1] == p && (empty || !taken(m, p-1)) || r[0] == q && (empty || !taken(m, q))
@@ -1079,7 +1110,7 @@ func join(spans []gofastcore.Span) []gofastcore.Span {
 
 // ends gives the spans with display reasons the white space (unicode.IsSpace)
 // that the text shown has at its ends and Finish trims from it, but as
-// KeepIndent and KeepTrailing say: shown at an end of the text shown,
+// KeepIndent, KeepTrailing and KeepStated say: shown at an end of the text shown,
 // it is not at an end of the text, which a span's content follows or
 // comes before, and is trimmed from neither.
 func (b *Builder) ends() {
@@ -1112,7 +1143,7 @@ func (b *Builder) ends() {
 		}
 		runs = append(runs, [2]int{k, k + size})
 	}
-	if !b.KeepTrailing {
+	if !b.KeepTrailing && !b.KeepStated {
 		j := len(joined) - 1 // the last range that starts at or before k
 		for k := n; k > 0; {
 			r, size := utf8.DecodeLastRune(b.buf[:k])
@@ -1196,7 +1227,7 @@ func (b *Builder) give(p, q int) {
 }
 
 // Finish ends the block. It returns the text, trimmed of white space at
-// both ends (but as KeepIndent and KeepTrailing say), its spans and its
+// both ends (but as KeepIndent, KeepTrailing and KeepStated say), its spans and its
 // display reasons. Spans still open give the block the part of their text read
 // so far and stay open, from the start of the next block (an element
 // that a block boundary falls inside). The reasons are placed by
@@ -1204,6 +1235,14 @@ func (b *Builder) give(p, q int) {
 // stay on their spans, and display is every reason the block has.
 // The spans are a new slice each time, the caller's to keep.
 func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofastcore.Display) {
+	if b.KeepStated {
+		// What collapsing made after the white space stated goes.
+		b.hold(min(max(b.stated-len(b.buf), 0), len(b.pend)))
+		if b.shadowing {
+			sh := b.shown
+			sh.hold(min(max(sh.stated-len(sh.buf), 0), len(sh.pend)))
+		}
+	}
 	// The spans still open end at the text, before the white space kept
 	// after it, but for those with display reasons (see Close).
 	for i := range b.open {
@@ -1215,13 +1254,14 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 			b.spans = b.record(b.spans, o.start, end, &o.span)
 		}
 	}
-	if b.KeepTrailing && len(b.pend) > 0 && (len(b.buf) > 0 || b.KeepIndent) {
+	keep := b.KeepTrailing || b.KeepStated
+	if keep && len(b.pend) > 0 && (len(b.buf) > 0 || b.KeepIndent) {
 		b.buf = append(b.buf, b.pend...)
 		b.pend = b.pend[:0]
 	}
 	if b.shadowing {
 		sh := b.shown
-		if b.KeepTrailing && len(sh.pend) > 0 && (len(sh.buf) > 0 || b.KeepIndent) {
+		if keep && len(sh.pend) > 0 && (len(sh.buf) > 0 || b.KeepIndent) {
 			sh.buf = append(sh.buf, sh.pend...)
 		}
 		if b.align(sh.buf) {
@@ -1229,7 +1269,7 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 		}
 	}
 	from, to := 0, len(b.buf)
-	for !b.KeepTrailing && to > from {
+	for !keep && to > from {
 		r, n := utf8.DecodeLastRune(b.buf[from:to])
 		if !unicode.IsSpace(r) {
 			break
@@ -1250,7 +1290,7 @@ func (b *Builder) Finish() (text string, spans []gofastcore.Span, display gofast
 		recorded = join(recorded)
 	}
 	spans, display = settle(recorded, from, to, b.buf)
-	b.buf, b.pend, b.spans, b.lastDisplay = b.buf[:0], b.pend[:0], b.spans[:0], 0
+	b.buf, b.pend, b.spans, b.lastDisplay, b.stated = b.buf[:0], b.pend[:0], b.spans[:0], 0, 0
 	// A span with display reasons still open hides the next block from
 	// its start: the text shown starts again with the next write (see
 	// following).

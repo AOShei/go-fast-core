@@ -2,12 +2,14 @@ package numfmt
 
 import (
 	"bufio"
+	"bytes"
 	"math"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // normal puts a rendering into the form compared: figure spaces, which
@@ -324,9 +326,23 @@ func FuzzNumFmt(f *testing.F) {
 			t.Errorf("%q of %v wrote %d bytes", code, v, len(out))
 		}
 		out, _ = format.Number(out[:0], v, true)
-		out, _ = format.Text(out[:0], text)
+		out, result := format.Text(out[:0], text)
 		if limit := 2*len(code) + len(text) + 64; len(out) > limit {
 			t.Errorf("%q of text wrote %d bytes", code, len(out))
+		}
+		// TextKept is Text with the format's own space at the ends left
+		// out and the text kept: for text with no space at its ends, Text
+		// trimmed.
+		trimmed := string(bytes.TrimSpace(out))
+		kept, keptResult := format.TextKept(nil, text)
+		if keptResult != result {
+			t.Errorf("%q of text %q: TextKept %v, Text %v", code, text, keptResult, result)
+		}
+		if strings.TrimSpace(text) == text && utf8.ValidString(code) && utf8.ValidString(text) && string(kept) != trimmed {
+			t.Errorf("%q of text %q: TextKept %q, Text trimmed %q", code, text, kept, trimmed)
+		}
+		if result == Shown && strings.TrimSpace(text) != "" && !strings.Contains(string(kept), text) {
+			t.Errorf("%q of text %q: TextKept %q lost the text", code, text, kept)
 		}
 		format.IsDate()
 	})

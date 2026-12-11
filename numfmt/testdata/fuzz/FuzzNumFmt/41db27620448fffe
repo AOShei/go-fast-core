@@ -1,0 +1,4 @@
+go test fuzz v1
+string("_(\"$\"* #_(\"$\"*;_(@_)")
+float64(92171)
+string("")

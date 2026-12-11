@@ -23,6 +23,11 @@ import (
 // before it, or for the first line the one after it, so that taking the
 // spans out leaves no empty line.
 type Lines struct {
+	// KeepEnds keeps the white space at the ends of the text as the
+	// lines have it: for the lines of a spreadsheet cell, built with
+	// Builder.KeepStated. Without it, both ends are trimmed.
+	KeepEnds bool
+
 	buf   []byte
 	spans []gofastcore.Span
 	// first holds the reasons of the first line, when they cover it whole,
@@ -164,14 +169,18 @@ func (l *Lines) breakTo(p int, d gofastcore.Display) {
 	l.spans = append(l.spans, gofastcore.Span{Start: p, End: p + 1, Display: d})
 }
 
-// Finish returns the text, trimmed of white space at its ends, its spans
+// Finish returns the text, trimmed of white space at its ends (but with
+// KeepEnds), its spans
 // and its display reasons, placed as settle places them: styles
 // and links trimmed of white space at their ends, display reasons as
 // declared, and a reason that covers all of the text the block's. The
 // spans are a new slice, the caller's to keep. It empties l.
 func (l *Lines) Finish() (text string, spans []gofastcore.Span, display gofastcore.Display) {
-	from := len(l.buf) - len(bytes.TrimLeftFunc(l.buf, unicode.IsSpace))
-	to := len(bytes.TrimRightFunc(l.buf, unicode.IsSpace))
+	from, to := 0, len(l.buf)
+	if !l.KeepEnds {
+		from = len(l.buf) - len(bytes.TrimLeftFunc(l.buf, unicode.IsSpace))
+		to = len(bytes.TrimRightFunc(l.buf, unicode.IsSpace))
+	}
 	if from < to {
 		text = string(l.buf[from:to])
 		spans, display = settle(l.spans, from, to, l.buf)
