@@ -2,11 +2,13 @@ package gofastcore
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -323,6 +325,31 @@ func refEncode(v any, opts JSONOptions) ([]byte, error) {
 		return nil, err
 	}
 	return refV2Form(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
+}
+
+// refEncodeInto is refEncode for JSON too large to hold twice: it
+// writes into dst's memory, from its start, and returns what it wrote.
+// As a json.Encoder does, the value is written on one line, then
+// indented by json.Indent ("as if indented by the package-level function
+// Indent", SetIndent says); a json.Encoder indents into a buffer of its
+// own and copies the result to its writer, which would hold the JSON
+// twice more. On error dst is returned.
+func refEncodeInto(dst []byte, v any, opts JSONOptions) ([]byte, error) {
+	var line bytes.Buffer
+	enc := json.NewEncoder(&line)
+	enc.SetEscapeHTML(opts.EscapeHTML)
+	if err := enc.Encode(inSchemaOrder(v)); err != nil {
+		return dst, err
+	}
+	b := bytes.TrimSuffix(line.Bytes(), []byte("\n"))
+	if opts.Prefix == "" && opts.Indent == "" {
+		return refV2Form(append(dst[:0], b...)), nil
+	}
+	out := bytes.NewBuffer(dst[:0])
+	if err := json.Indent(out, b, opts.Prefix, opts.Indent); err != nil {
+		return dst, err
+	}
+	return refV2Form(out.Bytes()), nil
 }
 
 // checkJSON compares what AppendJSON writes for d, and for its parts
@@ -758,18 +785,45 @@ func chain(n int) *Document {
 // encoding/json/v2 refuses it: a chain of 4,999 children is written, one
 // of 5,000 is not. The first implementation of encoding/json refuses it
 // only where it indents.
+//
+// Indented, the JSON of so deep a chain is almost all indentation: some
+// 225 MB with one space a level (450 MB with two). One space checks what
+// more would: the indentation at each depth, byte for byte (other
+// widths are checked on smaller documents by TestJSONMatchesEncodingJSON),
+// and the refusal, which does not depend on it. The JSON is held once:
+// AppendJSON and encoding/json (refEncodeInto) write it in turn into the
+// same buffer, and what AppendJSON wrote is kept as its length and its
+// SHA-256 while encoding/json writes. The collector runs more often
+// meanwhile, so that a copy no longer used is freed before the next is
+// made.
 func TestJSONDepth(t *testing.T) {
-	opts := []JSONOptions{{}, {Indent: "  "}}
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
+	opts := []JSONOptions{{}, {Indent: " "}}
 	if testing.Short() {
-		// Indented, the JSON of so deep a chain is some 400 MB, and
-		// encoding/json's as much again: more than a 32-bit test run
-		// (GOARCH=386, short) has room for beside the other tests.
+		// Indented, the JSON and encoding/json's copies of it take some
+		// 600 MB: more than a 32-bit test run (GOARCH=386, short) has
+		// room for beside the other tests.
 		opts = opts[:1]
+	}
+	// refEncodeInto, which the chains are compared with, writes what
+	// refEncode writes.
+	for _, o := range append(opts, jsonCases...) {
+		want, werr := refEncode(chain(3), o)
+		got, err := refEncodeInto(nil, chain(3), o)
+		if err != nil || werr != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%+v: refEncodeInto gives %q, %v; refEncode %q, %v", o, got, err, want, werr)
+		}
+	}
+	var buf []byte // the buffer both write into, the largest yet
+	keep := func(b []byte) {
+		if cap(b) > cap(buf) {
+			buf = b[:0]
+		}
 	}
 	for _, n := range []int{4999, 5000} {
 		top := chain(n)
 		for _, o := range opts {
-			got, err := top.AppendJSON([]byte("keep"), &o)
+			got, err := top.AppendJSON(append(buf[:0], "keep"...), &o)
 			if n == 5000 {
 				if err == nil || string(got) != "keep" {
 					t.Fatalf("%d deep, %+v: written (%d bytes), error %v", n, o, len(got), err)
@@ -777,7 +831,11 @@ func TestJSONDepth(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("%d deep, %+v: %v", n, o, err)
 			}
-			want, werr := refEncode(top, o)
+			got = got[len("keep"):]
+			gotLen, gotSum := len(got), sha256.Sum256(got)
+			keep(got)
+			want, werr := refEncodeInto(buf, top, o)
+			keep(want)
 			switch {
 			case refV1 && n == 5000 && o.Indent == "":
 				// The one difference: the first implementation writes it.
@@ -786,8 +844,8 @@ func TestJSONDepth(t *testing.T) {
 				}
 			case (err != nil) != (werr != nil):
 				t.Fatalf("%d deep, %+v: error %v, encoding/json %v", n, o, err, werr)
-			case err == nil && !bytes.Equal(got[len("keep"):], want):
-				t.Fatalf("%d deep, %+v: not what encoding/json writes", n, o)
+			case err == nil && (len(want) != gotLen || sha256.Sum256(want) != gotSum):
+				t.Fatalf("%d deep, %+v: not what encoding/json writes (%d bytes, encoding/json %d)", n, o, gotLen, len(want))
 			}
 		}
 	}
