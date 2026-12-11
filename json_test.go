@@ -241,6 +241,20 @@ func TestJSONMirror(t *testing.T) {
 // to its alignment, which declaring the fields in order of alignment,
 // largest first, gives. A field of one or two bytes put between two of
 // eight makes a Block, held by the hundred thousand, take a word more.
+//
+// A Block must also stay at 248 bytes or less on a 64-bit system. Since
+// Go 1.22 an object of more than 512 bytes that holds pointers carries an
+// 8-byte header inside its size class, and append asks for the elements
+// and the header together before rounding up to a class. The arrays of a
+// []Block grown by append are such objects: with 248-byte blocks, n of
+// them and the header fit the class that n alone would (8 blocks 1,984
+// bytes in 2,048; 64 blocks 15,872 in 16,384), but from 256 bytes they
+// spill into the next class (8 blocks 2,056 bytes in 2,304; 64 blocks
+// 16,392 in 18,432). Growing a slice to 8, 64 and 100 blocks one append at
+// a time allocates 3,840, 32,512 and 65,280 bytes in all with 248-byte
+// blocks, 4,224, 37,632 and 78,600 with 256-byte ones: 10 to 20 percent
+// more, on every part whose blocks are built by append. A field added to Block must
+// leave it at 248 bytes or less.
 func TestModelLayout(t *testing.T) {
 	for _, v := range []any{Document{}, Part{}, Block{}, Source{}, ChildPlace{}, Metadata{}, OutlineItem{},
 		Span{}, Table{}, CellDetail{}, Merge{}, Image{}, Location{}, Rect{}, Warning{}, DisplayCells{}} {
@@ -258,10 +272,13 @@ func TestModelLayout(t *testing.T) {
 		for _, c := range []struct {
 			typ  reflect.Type
 			size uintptr
-		}{{reflect.TypeFor[Block](), 256}, {reflect.TypeFor[Span](), 56}, {reflect.TypeFor[Part](), 112}, {reflect.TypeFor[Location](), 152}} {
+		}{{reflect.TypeFor[Block](), 248}, {reflect.TypeFor[Span](), 56}, {reflect.TypeFor[Part](), 112}, {reflect.TypeFor[Location](), 144}} {
 			if c.typ.Size() != c.size {
 				t.Errorf("%v is %d bytes, not %d", c.typ, c.typ.Size(), c.size)
 			}
+		}
+		if n := reflect.TypeFor[Block]().Size(); n > 248 {
+			t.Errorf("Block is %d bytes: over 248, a []Block grown by append takes 10 to 20 percent more (the malloc header, above)", n)
 		}
 	}
 }
@@ -480,6 +497,17 @@ func (f *filler) fill(v reflect.Value) {
 			v.SetInt(-int64(c))
 		default:
 			v.SetInt(int64(f.uint64()))
+		}
+	case reflect.Uint32:
+		// As an int takes its bytes, so that the same bytes fill the
+		// fields of a Location as before Chars was 32 bits.
+		switch c := f.byte(); {
+		case c < 128:
+			v.SetUint(uint64(c % 8))
+		case c < 160:
+			v.SetUint(uint64(c))
+		default:
+			v.SetUint(uint64(uint32(f.uint64())))
 		}
 	case reflect.Uint8, reflect.Uint16:
 		c := f.byte()
@@ -942,5 +970,29 @@ func TestAppendText(t *testing.T) {
 		if string(got) != "x"+string(want) {
 			t.Fatalf("%T %v: %q, MarshalText %q", v, v, got, want)
 		}
+	}
+}
+
+// TestCharsFull: a character position of every value 32 bits hold is
+// written as it is and read back.
+func TestCharsFull(t *testing.T) {
+	d := New("doc")
+	d.Parts = []Part{{Kind: PartBody, Number: 1, Blocks: []Block{{Kind: KindParagraph, Text: "x", Loc: Location{Chars: math.MaxUint32, CharsLength: math.MaxUint32}}}}}
+	b, err := d.AppendJSON(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(`"loc":{"chars":4294967295,"chars_length":4294967295}`)) {
+		t.Errorf("JSON is %s", b)
+	}
+	var back Document
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if l := back.Parts[0].Blocks[0].Loc; l.Chars != math.MaxUint32 || l.CharsLength != math.MaxUint32 {
+		t.Errorf("read back as %+v", l)
+	}
+	if err := d.Validate(); err != nil {
+		t.Error(err)
 	}
 }

@@ -1008,10 +1008,10 @@ func locLabel(p *Part, l *Location) string {
 		num("length", l.Length)
 	}
 	if l.Chars != 0 || l.CharsLength != 0 {
-		num("chars", l.Chars)
+		num("chars", int64(l.Chars))
 	}
 	if l.CharsLength != 0 {
-		num("chars_length", l.CharsLength)
+		num("chars_length", int64(l.CharsLength))
 	}
 	if l.Anchor != "" {
 		str("anchor", l.Anchor)

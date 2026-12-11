@@ -442,9 +442,6 @@ func (v *validator) location(lp string, l *Location) {
 	if l.Offset < 0 || l.Length < 0 {
 		v.bad("%s: negative source offset or length", lp)
 	}
-	if l.Chars < 0 || l.CharsLength < 0 {
-		v.bad("%s: negative character position or length", lp)
-	}
 	if l.Page < 0 {
 		v.bad("%s: negative page", lp)
 	}
