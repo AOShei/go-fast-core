@@ -1069,12 +1069,12 @@ func (w *jsonWriter) location(l *Location) {
 	}
 	if l.Chars != 0 {
 		w.key(`"chars":`, n == 0)
-		w.int(l.Chars)
+		w.int(int64(l.Chars))
 		n++
 	}
 	if l.CharsLength != 0 {
 		w.key(`"chars_length":`, n == 0)
-		w.int(l.CharsLength)
+		w.int(int64(l.CharsLength))
 		n++
 	}
 	if l.Anchor != "" {
