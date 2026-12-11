@@ -48,6 +48,14 @@ func AddRenderFlags(fs *flag.FlagSet) *RenderFlags {
 	return f
 }
 
+// AddUnusedMastersFlag defines -unused-masters on fs, the shared flag of
+// the commands that read presentations, and returns its value, for
+// Options.UnusedMasters.
+func AddUnusedMastersFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("unused-masters", false,
+		"in presentations, also read the masters, layouts and master pages that no slide or page uses, into the stored part as stored data of kind master (in Markdown and text, shown with -stored or -stored=master)")
+}
+
 // Apply sets the fields of o that the render flags control, and leaves
 // the others.
 func (f *RenderFlags) Apply(o *RenderOptions) {

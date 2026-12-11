@@ -102,6 +102,18 @@ type Options struct {
 	// entry for every cell, so it is not given unless asked for.
 	Cells bool
 
+	// UnusedMasters asks for the content of a presentation's masters,
+	// layouts and master pages that no slide or page uses (a template's),
+	// in the stored part as stored kind master (StoredMaster). They are
+	// read only when asked: no slide shows them, and reading them costs
+	// time (in go-fast-ooxml, 28 percent more instructions over the
+	// development .pptx files). go-fast-ooxml,
+	// go-fast-msbin and go-fast-odf read them by this one option, so that
+	// a .pptx, a .ppt and an .odp of the same presentation give the same.
+	// What a master or layout puts on a slide that uses it is the slide's,
+	// with or without it. Passed down to embedded documents, as Spans is.
+	UnusedMasters bool
+
 	// Parts restricts extraction to a range of part numbers. The zero
 	// value extracts every part. A range that selects nothing is
 	// ErrNoPartsSelected.
