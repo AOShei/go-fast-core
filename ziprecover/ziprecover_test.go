@@ -399,8 +399,8 @@ func TestMessage(t *testing.T) {
 	}{
 		{Recovery{Members: 3}, nil, "the archive's directory cannot be read: the file is cut short or damaged. 3 members were found by their own headers; any that followed are lost"},
 		{Recovery{Members: 2, Cut: "word/document.xml"}, nil, "the archive's directory cannot be read: the file is cut short or damaged. 2 members were found by their own headers; the last, word/document.xml, breaks off"},
-		{Recovery{Members: 1, Cut: "a\x00b\x1b[31m\xff.xml"}, nil, "the archive's directory cannot be read: the file is cut short or damaged. 1 members were found by their own headers; the last, ab[31m.xml, breaks off"},
-		{Recovery{Members: 1, Cut: "x"}, strings.ToUpper, "the archive's directory cannot be read: the file is cut short or damaged. 1 members were found by their own headers; the last, X, breaks off"},
+		{Recovery{Members: 1, Cut: "a\x00b\x1b[31m\xff.xml"}, nil, "the archive's directory cannot be read: the file is cut short or damaged. 1 member was found by its own header; the last, ab[31m.xml, breaks off"},
+		{Recovery{Members: 1, Cut: "x"}, strings.ToUpper, "the archive's directory cannot be read: the file is cut short or damaged. 1 member was found by its own header; the last, X, breaks off"},
 	} {
 		if got := c.rec.Message(c.label); got != c.want {
 			t.Errorf("%+v:\n got %q\nwant %q", c.rec, got, c.want)

@@ -279,8 +279,9 @@ func TestTokenCutSameAsWithout(t *testing.T) {
 }
 
 // TestTokenCutSkip: Skip passes over an element with a tag cut at the
-// token limit inside, and the scan reads on after it; only a name cut is
-// counted, as Skip reads no attribute.
+// token limit inside, and the scan reads on after it; nothing is counted,
+// as nothing inside is given (CORE-R11; until then the two tags cut were
+// counted).
 func TestTokenCutSkip(t *testing.T) {
 	n := strings.Repeat("n", 70)
 	in := `<r><s><a big="` + strings.Repeat("v", 100) + `"/><` + n + `></` + n + `></s>after</r>`
@@ -291,7 +292,7 @@ func TestTokenCutSkip(t *testing.T) {
 			t.Fatalf("%s: Skip: %v", way, s.Err())
 		}
 		got, err := dumpAll(s, false)
-		if err != nil || got != `Text"after" </r>` || s.Stats.TagsCut != 2 {
+		if err != nil || got != `Text"after" </r>` || s.Stats.TagsCut != 0 {
 			t.Errorf("%s: %v %+v %s", way, err, s.Stats, got)
 		}
 	})

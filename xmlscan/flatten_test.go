@@ -138,7 +138,9 @@ func TestFlattenDeepSkip(t *testing.T) {
 	if s.Next() != Start || string(s.Name()) != "c" {
 		t.Fatalf("after skip: %v %s %v", s.Kind(), s.Name(), s.Err())
 	}
-	if s.Stats.Flattened != 8 {
+	// What Skip passes over is not counted, cuts included: nothing of it
+	// is given (CORE-R11; until then the 8 elements were counted).
+	if s.Stats.Flattened != 0 {
 		t.Errorf("flattened %d", s.Stats.Flattened)
 	}
 
