@@ -301,6 +301,7 @@ func (v *validator) block(b *Block, bp string) {
 	for k, s := range b.Spans {
 		sp := fmt.Sprintf("%s.spans[%d]", bp, k)
 		v.text(sp+".href", s.Href)
+		v.text(sp+".anchor", s.Anchor)
 		if s.Display&^b.Display != 0 {
 			v.bad("%s: display reasons %s are not in the block's (%s)", sp, s.Display, b.Display)
 		}
