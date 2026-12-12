@@ -23,11 +23,16 @@ import (
 // before it, or for the first line the one after it, so that taking the
 // spans out leaves no empty line.
 type Lines struct {
-	// KeepEnds keeps the white space at the ends of the text as the
-	// lines have it: for the lines of a spreadsheet cell, built with
-	// Builder.KeepStated. Without it, both ends are trimmed.
+	// KeepEnds keeps the text as the lines have it: the white space at
+	// its ends, and the empty lines, each a line of its own, at the ends
+	// and between two lines (a cell's paragraphs "a", "" and "b" are
+	// "a\n\nb"): for the lines of a spreadsheet cell, built with
+	// Builder.KeepStated, whose text is what the cell holds. Without it,
+	// both ends are trimmed and a line with neither label nor text is
+	// left out.
 	KeepEnds bool
 
+	n     int // lines added
 	buf   []byte
 	spans []gofastcore.Span
 	// first holds the reasons of the first line, when they cover it whole,
@@ -41,12 +46,13 @@ type Lines struct {
 // come in any order and overlap, as a span over a ruby's base and guide
 // and one over the guide do. whole is the reasons that hold for all of
 // the line, label included. A line with neither label nor text is left
-// out.
+// out, but with KeepEnds.
 func (l *Lines) Add(label, text string, spans []gofastcore.Span, whole gofastcore.Display) {
-	if label == "" && text == "" {
+	if label == "" && text == "" && !l.KeepEnds {
 		return
 	}
-	sep := len(l.buf) > 0
+	sep := l.n > 0
+	l.n++
 	if sep {
 		l.buf = append(l.buf, '\n')
 		if l.first != 0 && whole != l.first {
@@ -185,6 +191,6 @@ func (l *Lines) Finish() (text string, spans []gofastcore.Span, display gofastco
 		text = string(l.buf[from:to])
 		spans, display = settle(l.spans, from, to, l.buf)
 	}
-	l.buf, l.spans, l.first = l.buf[:0], l.spans[:0], 0
+	l.buf, l.spans, l.first, l.n = l.buf[:0], l.spans[:0], 0, 0
 	return text, spans, display
 }

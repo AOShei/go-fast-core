@@ -90,6 +90,11 @@ type Instance struct {
 type Lists struct {
 	Definitions map[int]*Definition
 	Instances   map[int]*Instance
+	// Language is the language the labels are written in, as the file
+	// tags it ("fr-FR", "en-US"): that of the ordinal, cardinalText and
+	// ordinalText formats, whose words and suffixes are a language's
+	// (FormatNumberIn). Empty is English.
+	Language string
 }
 
 // New returns empty Lists.
@@ -254,16 +259,35 @@ func (c *Counter) Next(n *Lists, numID, ilvl int) (marker string, ordered, ok bo
 		if lv.Legal && k != ilvl {
 			format = "decimal"
 		}
-		sb.WriteString(FormatNumber(v, format))
+		sb.WriteString(FormatNumberIn(v, format, n.Language))
 	}
 	return strings.TrimSpace(sb.String()), ordered, true
 }
 
 // FormatNumber writes a counter value in one of Word's number formats
-// (Level.Format). A format it does not know, or a value the format cannot
-// write (a Roman numeral past 3,999), is written in decimal, which keeps
-// the value if not its look; bullet and none write nothing.
+// (Level.Format), in English: FormatNumberIn with no language.
 func FormatNumber(v int, format string) string {
+	return FormatNumberIn(v, format, "")
+}
+
+// FormatNumberIn writes a counter value in one of Word's number formats
+// (Level.Format), in the language lang, as the file tags it ("fr-FR"). A
+// format it does not know, or a value the format cannot write (a Roman
+// numeral past 3,999), is written in decimal, which keeps the value if not
+// its look; bullet and none write nothing.
+//
+// The language is that of ordinal, cardinalText and ordinalText, the
+// formats made of a language's words or suffixes (ECMA-376 Part 1,
+// ST_NumberFormat: "of the run language"); the other formats are written
+// the same in every language. French (any tag whose language is "fr")
+// gives 1er, 2e, 21e; Un, Deux, Vingt-et-un, Soixante-et-onze,
+// Quatre-vingts; Premier, Deuxième, Vingt-et-unième, Quatre-vingtième, as
+// LibreOffice writes them (its numbering text for French, in the
+// masculine: a file says nothing of the gender a number agrees with).
+// Every other language, and none, is English: 1st, One, First. The words
+// are written for 1 to 99; other values are written in decimal.
+func FormatNumberIn(v int, format, lang string) string {
+	french := isFrench(lang)
 	switch format {
 	case "none", "bullet":
 		return ""
@@ -288,15 +312,29 @@ func FormatNumber(v int, format string) string {
 			return strings.ToLower(l)
 		}
 	case "ordinal":
+		if v > 0 && french {
+			if v == 1 {
+				return "1er"
+			}
+			return strconv.Itoa(v) + "e"
+		}
 		if v > 0 {
 			return strconv.Itoa(v) + ordinalSuffix(v)
 		}
 	case "cardinalText":
-		if w := cardinal(v); w != "" {
+		w := cardinal(v)
+		if french {
+			w = cardinalFR(v)
+		}
+		if w != "" {
 			return strings.ToUpper(w[:1]) + w[1:]
 		}
 	case "ordinalText":
-		if w := ordinalWord(v); w != "" {
+		w := ordinalWord(v)
+		if french {
+			w = ordinalFR(v)
+		}
+		if w != "" {
 			return strings.ToUpper(w[:1]) + w[1:]
 		}
 	case "decimalEnclosedCircle":
@@ -361,4 +399,67 @@ func ordinalWord(v int) string {
 		return ordTens[v/10]
 	}
 	return tens[v/10] + "-" + ordOnes[v%10]
+}
+
+// isFrench reports whether the language tag lang is French: its language
+// subtag is "fr", in any case ("fr", "fr-FR", "FR-ca", "fr_BE").
+func isFrench(lang string) bool {
+	return len(lang) >= 2 && strings.EqualFold(lang[:2], "fr") && (len(lang) == 2 || lang[2] == '-' || lang[2] == '_')
+}
+
+var (
+	onesFR = []string{"", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf"}
+	tensFR = []string{"", "", "vingt", "trente", "quarante", "cinquante", "soixante", "soixante", "quatre-vingt", "quatre-vingt"}
+)
+
+// cardinalFR spells 1 to 99 in French, as LibreOffice's numbering text
+// for French does: "et" joined with hyphens before un and onze (vingt-et-
+// un, soixante-et-onze, but quatre-vingt-un), soixante-dix and
+// quatre-vingt-dix for 70 to 79 and 90 to 99, quatre-vingts with its s
+// alone. Other values give "".
+func cardinalFR(v int) string {
+	switch {
+	case v < 1 || v > 99:
+		return ""
+	case v < 20:
+		return onesFR[v]
+	case v == 80:
+		return "quatre-vingts"
+	}
+	t, u := v/10, v%10
+	if t == 7 || t == 9 {
+		u += 10 // soixante-dix, quatre-vingt-dix
+	}
+	switch {
+	case u == 0:
+		return tensFR[t]
+	case (u == 1 || u == 11) && t != 8 && t != 9:
+		return tensFR[t] + "-et-" + onesFR[u]
+	}
+	return tensFR[t] + "-" + onesFR[u]
+}
+
+// ordinalFR spells the ordinal of 1 to 99 in French, in the masculine:
+// premier, then the cardinal with "ième" (its last e dropped, cinq
+// cinquième, neuf neuvième, quatre-vingts quatre-vingtième). Other values
+// give "".
+func ordinalFR(v int) string {
+	w := cardinalFR(v)
+	switch {
+	case w == "":
+		return ""
+	case v == 1:
+		return "premier"
+	}
+	switch {
+	case strings.HasSuffix(w, "quatre-vingts"):
+		w = strings.TrimSuffix(w, "s")
+	case strings.HasSuffix(w, "e"):
+		w = w[:len(w)-1]
+	case strings.HasSuffix(w, "cinq"):
+		w += "u"
+	case strings.HasSuffix(w, "neuf"):
+		w = w[:len(w)-1] + "v"
+	}
+	return w + "ième"
 }

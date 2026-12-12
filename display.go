@@ -125,18 +125,74 @@ type DisplayCells struct {
 // Block.Display lists every reason declared anywhere in the block. A
 // reason that also appears on a span (or, for a table, on a DisplayCells
 // region) applies only to those ranges; a reason that appears on none
-// applies to the whole block.
+// applies to the whole block, and so does one on a span that covers the
+// whole text, or a region that covers the whole table. Part.Finish gives
+// the blocks of a part with reasons of its own (a hidden sheet or slide)
+// such a span or region where a narrower one carries the same reason (a
+// hidden column of the hidden sheet), so that the part's reason is the
+// whole block's.
 func (b *Block) DisplayWhole() Display {
-	whole := b.Display
+	var some, all Display // on spans and regions; on those that cover all
 	for i := range b.Spans {
-		whole &^= b.Spans[i].Display
-	}
-	if b.Table != nil {
-		for i := range b.Table.Display {
-			whole &^= b.Table.Display[i].Display
+		s := &b.Spans[i]
+		some |= s.Display
+		if s.Start <= 0 && s.End >= len(b.Text) && len(b.Text) > 0 {
+			all |= s.Display
 		}
 	}
-	return whole
+	if t := b.Table; t != nil {
+		for i := range t.Display {
+			some |= t.Display[i].Display
+			if t.covers(&t.Display[i]) {
+				all |= t.Display[i].Display
+			}
+		}
+	}
+	return b.Display &^ (some &^ all)
+}
+
+// covers reports whether the region d covers every cell of t.
+func (t *Table) covers(d *DisplayCells) bool {
+	if len(t.Rows) == 0 || d.Row > 0 || d.Col > 0 || d.Row+d.RowSpan < len(t.Rows) {
+		return false
+	}
+	for _, row := range t.Rows {
+		if d.Col+d.ColSpan < len(row) {
+			return false
+		}
+	}
+	return true
+}
+
+// wholeOver makes the reasons given apply to the whole block where a span
+// or region that does not cover it also carries them, by a span over the
+// whole text or a region over the whole table with those reasons. The
+// spans and regions there are kept, and those added come first.
+func (b *Block) wholeOver(reasons Display) {
+	need := reasons &^ b.DisplayWhole() & b.Display
+	if need == 0 {
+		return
+	}
+	var onSpans, onRegions Display
+	for i := range b.Spans {
+		onSpans |= b.Spans[i].Display
+	}
+	if t := b.Table; t != nil {
+		for i := range t.Display {
+			onRegions |= t.Display[i].Display
+		}
+		cols := 0
+		for _, row := range t.Rows {
+			cols = max(cols, len(row))
+		}
+		if r := need & onRegions; r != 0 && len(t.Rows) > 0 && cols > 0 {
+			// A new list: the table's may be shared.
+			t.Display = append([]DisplayCells{{Row: 0, Col: 0, RowSpan: len(t.Rows), ColSpan: cols, Display: r}}, t.Display...)
+		}
+	}
+	if r := need & onSpans; r != 0 && len(b.Text) > 0 {
+		b.Spans = append([]Span{{Start: 0, End: len(b.Text), Display: r}}, b.Spans...)
+	}
 }
 
 // DisplayedText returns the block's text without the content declared
@@ -211,7 +267,11 @@ func (t *Table) displayed(exclude Display) *Table {
 // part's blocks are final. It:
 //
 //   - copies Part.Display onto every block, so that "b.Display != 0" is the
-//     only test a consumer needs;
+//     only test a consumer needs, and makes it apply to the whole block
+//     where a span or region of the block also carries it: a span over
+//     the whole text, or a region over the whole table, is added with it,
+//     and the narrower ones, which the file declares, are kept (see
+//     DisplayWhole);
 //   - makes Blocks an empty list instead of nil when the part has no blocks
 //     (a failed or blank page), so that JSON has [] and not null.
 //
@@ -226,5 +286,6 @@ func (p *Part) Finish() {
 	}
 	for i := range p.Blocks {
 		p.Blocks[i].Display |= p.Display
+		p.Blocks[i].wholeOver(p.Display)
 	}
 }

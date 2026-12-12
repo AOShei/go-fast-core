@@ -58,9 +58,9 @@ func TestLocMarkers(t *testing.T) {
 	for _, want := range []string{
 		"<!-- loc page 3 bbox=72,90.5,540,130 -->\n\n# Title\n\n",
 		"<!-- loc page 3 offset=0 length=5 -->\n\nFirst\nhalf\n\nNo place.",
-		// "--" inside a comment is written "- -", as part markers do;
-		// the quotes keep the value whole.
-		`<!-- loc page 4 path=word/footnotes.xml offset=20 length=8 anchor="a b- -c" -->`,
+		// "--" would end the comment: inside the quotes it is written
+		// "-\x2d", which strconv.Unquote reads back as "--".
+		`<!-- loc page 4 path=word/footnotes.xml offset=20 length=8 anchor="a b-\x2dc" -->`,
 		"<!-- loc page 4 page=5 page_label=xii offset=40 length=8 -->\n\nLabelled\n\n",
 	} {
 		if !strings.Contains(md, want) {

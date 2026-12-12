@@ -55,25 +55,25 @@ func TestContinuedPastFootnotes(t *testing.T) {
 			name: "paragraph joined, notes after it",
 			d:    footnotePages(t, para, cont),
 			text: "A sentence that goes on to the next page, where it ends.\n\n1 A note.\n\n2 Another note.\n",
-			md:   "A sentence that goes on to the\nnext page, where it ends.\n\n[^1]: A note.\n\n[^2]: Another note.\n",
+			md:   "A sentence that goes on to the\nnext page, where it ends.\n\n\\[^1]: A note.\n\n\\[^2]: Another note.\n",
 		},
 		{
 			name: "list item joined, notes after it",
 			d:    footnotePages(t, item, itemCont),
 			text: "- An item that goes on to the next page.\n\n1 A note.\n\n2 Another note.\n",
-			md:   "- An item that goes on to the\n  next page.\n\n[^1]: A note.\n\n[^2]: Another note.\n",
+			md:   "- An item that goes on to the\n  next page.\n\n\\[^1]: A note.\n\n\\[^2]: Another note.\n",
 		},
 		{
 			name: "not continued: as it stands",
 			d:    footnotePages(t, para, Block{Kind: KindParagraph, Text: "A new paragraph."}),
 			text: "A sentence that goes on to the\n\n1 A note.\n\n2 Another note.\n\nA new paragraph.\n",
-			md:   "A sentence that goes on to the\n\n[^1]: A note.\n\n[^2]: Another note.\n\nA new paragraph.\n",
+			md:   "A sentence that goes on to the\n\n\\[^1]: A note.\n\n\\[^2]: Another note.\n\nA new paragraph.\n",
 		},
 		{
 			name: "a heading between: not joined",
 			d:    footnotePages(t, para, cont, Block{Kind: KindHeading, Level: 2, Text: "Heading"}),
 			text: "A sentence that goes on to the\n\n1 A note.\n\n2 Another note.\n\nHeading\n\nnext page, where it ends.\n",
-			md:   "A sentence that goes on to the\n\n[^1]: A note.\n\n[^2]: Another note.\n\n## Heading\n\nnext page, where it ends.\n",
+			md:   "A sentence that goes on to the\n\n\\[^1]: A note.\n\n\\[^2]: Another note.\n\n## Heading\n\nnext page, where it ends.\n",
 		},
 		{
 			name: "a note between: only footnotes are passed",
@@ -137,7 +137,7 @@ func TestContinuedPastFootnotesOverPages(t *testing.T) {
 	if want := "One two three.\n\n1 First note goes on.\n\n2 Second note.\n\nNext.\n"; text != want {
 		t.Errorf("text = %q, want %q", text, want)
 	}
-	if want := "One\ntwo\nthree.\n\n[^1]: First note\ngoes on.\n\n[^2]: Second note.\n\nNext.\n"; md != want {
+	if want := "One\ntwo\nthree.\n\n\\[^1]: First note\ngoes on.\n\n\\[^2]: Second note.\n\nNext.\n"; md != want {
 		t.Errorf("Markdown = %q, want %q", md, want)
 	}
 }

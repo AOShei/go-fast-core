@@ -61,8 +61,9 @@ type Block struct {
 	// block is not shown or not inked; zero means it declares none, which
 	// says nothing about whether a reader can see the text. A reason that
 	// also appears on a span, or on a DisplayCells region of a table,
-	// applies only there; any other reason applies to the whole block. See
-	// DisplayWhole and DisplayedText. Such content is never dropped.
+	// applies only there, unless that span covers the whole text or that
+	// region the whole table; any other reason applies to the whole block.
+	// See DisplayWhole and DisplayedText. Such content is never dropped.
 	Display Display `json:"display,omitempty"`
 
 	// Continued marks a block that continues the nearest block of the
@@ -477,8 +478,11 @@ type Span struct {
 }
 
 // Table is a rectangular grid of cell text. Every row has the same number
-// of columns; a merged region stores its text in its top-left cell, leaves
-// the other covered cells empty, and is listed in Merges.
+// of columns; a merged region stores its text in its top-left cell and is
+// listed in Merges. Its other covered cells are empty, but for a covered
+// cell that holds content of its own, which keeps it in its own grid cell:
+// the file states it there (OpenDocument's covered table cells, ODF 1.3
+// Part 3 §9.1.5; spreadsheets keep the values of cells a merge covers).
 //
 // A table is one block however large: it is never split by size or count
 // (README, Series conventions). Its place in the source is Loc.Range or

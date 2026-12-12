@@ -259,7 +259,7 @@ func ResolveLimit(v, def int64) int64 {
 //	WarnLimitExceeded      the depth limit (Limits.MaxDepth) was reached: severity error, as for
 //	                       every cut a limit makes
 //	WarnChildNotExtracted  no ChildFunc was supplied, or r is nil (the extractor has nothing
-//	                       to hand over, as when a limit stopped it)
+//	                       to hand over, as when a limit stopped it): severity warning
 //	WarnChildUnsupported   the ChildFunc returned ErrUnsupported
 //	WarnChildEncrypted     the ChildFunc returned ErrPasswordRequired, ErrWrongPassword or ErrKeyRequired
 //	WarnChildFailed        the ChildFunc returned any other error
@@ -273,7 +273,8 @@ func (o *Options) ExtractChild(ctx context.Context, name, mime string, r io.Read
 		return d
 	}
 	if o == nil || o.Child == nil {
-		return stub(SeverityInfo, WarnChildNotExtracted, "no child extractor supplied")
+		// Content left out is never info (README, Warnings).
+		return stub(SeverityWarning, WarnChildNotExtracted, "no child extractor supplied")
 	}
 	if limit := ResolveLimit(int64(o.Limits.MaxDepth), DefaultMaxDepth); int64(o.Depth) >= limit {
 		return stub(SeverityError, WarnLimitExceeded,
