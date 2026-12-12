@@ -628,22 +628,14 @@ func (p *Package) Override(name string) (string, bool) {
 	return ct, ok
 }
 
-// HasContentType reports whether any part is declared with the given
-// content type.
+// HasContentType reports whether any part of the package has the given
+// content type (ContentType): by its override, or by the default for its
+// extension where it has none. An override for a part the package does not
+// hold declares no part.
 func (p *Package) HasContentType(ct string) bool {
-	for _, v := range p.overrides {
-		if v == ct {
+	for _, n := range p.names {
+		if p.ContentType(n) == ct {
 			return true
-		}
-	}
-	for ext, v := range p.defaults {
-		if v != ct {
-			continue
-		}
-		for _, n := range p.names {
-			if strings.HasSuffix(n, "."+ext) {
-				return true
-			}
 		}
 	}
 	return false

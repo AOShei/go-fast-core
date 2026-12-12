@@ -225,7 +225,10 @@ func printable(b []byte) int {
 
 // Label makes a string that came from the file fit to appear as a name, an
 // identifier or part of a message in the output: valid UTF-8, no control
-// characters, no line breaks, trimmed, and of bounded length. It is for
+// characters, no line breaks, trimmed, and of bounded length. A line end
+// or a tab is written as a space, each one; other white space (a run of
+// spaces, a no-break space) is kept as it is, whatever the name's
+// characters. It is for
 // part names, content types, addresses and error text, which a file
 // controls as much as it controls its content.
 func Label(s string) string { return bounded(s, MaxLabel) }
@@ -273,7 +276,18 @@ func bounded(s string, limit int) string {
 		s = charset.CutUTF8(s, limit) // so that no character is split
 	}
 	out, _ := String([]byte(s), Trim)
-	return strings.Join(strings.Fields(out), " ")
+	if strings.ContainsAny(out, "\n\t") {
+		// What is left of the controls: each line end and tab a space.
+		// Other white space is kept as the file states it, as it is in a
+		// name of printable ASCII.
+		out = strings.Map(func(r rune) rune {
+			if r == '\n' || r == '\t' {
+				return ' '
+			}
+			return r
+		}, out)
+	}
+	return out
 }
 
 // Name is Label for a name that is text to be read, such as the name of

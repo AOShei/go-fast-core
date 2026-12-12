@@ -174,7 +174,9 @@ type Options struct {
 	// MinTokenBytes.
 	MaxTokenBytes int
 	// MaxAttrs bounds the attributes kept from one tag; the rest are
-	// counted in Stats.AttrsCut. Zero means DefaultMaxAttrs.
+	// counted in Stats.AttrsCut. A namespace declaration among the rest
+	// is not given as an attribute, but it is bound, as it changes what
+	// the names around it mean. Zero means DefaultMaxAttrs.
 	MaxAttrs int
 	// BufferSize is the initial window size when reading from an
 	// io.Reader. Zero means DefaultBufferSize.
@@ -198,7 +200,9 @@ type Options struct {
 	// anywhere).
 	MaxValueBytes int
 	// Interrupt, if set, is called every 1,024 constructs Next passes
-	// over without making a token; an error it returns ends the scan.
+	// over without making a token, or that Skip and AppendText read
+	// without giving them (tokens among them); an error it returns ends
+	// the scan.
 	Interrupt func() error
 	// Recover makes the scanner read on through damaged markup (see the
 	// package documentation), counting each repair in Stats.Repairs.
@@ -307,7 +311,9 @@ type Stats struct {
 	// deeper than Options.MaxDepth not read (Options.DeepNames): the names
 	// inside such an element are in SpaceUnknown.
 	DeepBindings int
-	// AttrsCut counts attributes past Options.MaxAttrs.
+	// AttrsCut counts attributes past Options.MaxAttrs, namespace
+	// declarations among them, which are bound but not given as
+	// attributes.
 	AttrsCut int
 	// EntitiesCut counts references kept as written because expanding
 	// them would pass Options.MaxEntityDepth or Options.ExpansionLimit.
@@ -595,6 +601,7 @@ type Scanner struct {
 	tokStart   int64
 	tokEnd     int64
 	attrs      []attr
+	lateDecls  []attr      // namespace declarations past MaxAttrs, bound all the same (push)
 	read       []readValue // values of attrs decoded or cut
 	tag        []byte      // the current start tag, which attrs index
 	pendingEnd bool        // an empty-element tag still owes its End
@@ -625,7 +632,8 @@ type Scanner struct {
 	cutEnd      int64     // where the text cutBrackets counts for ends (cutAt)
 	fixValue    []byte    // an attribute value made valid UTF-8, before it is copied to attrBuf
 	namesHigh   bool      // a name in the current start tag has a byte beyond ASCII, or the element's name breaks a rule of names (badElem): names to look at closer
-	dupKeys     []uint64  // the prints of a tag's attributes, sorted (dupAttrs)
+	dupKeys     []dupKey  // the prints of a tag's attributes, sorted (dupSorted)
+	dupLooks    int       // pairs of attributes dupSorted looked at, for the tests
 	prefixed    bool      // an attribute of the current start tag has a prefix (attrFlaws)
 	raws        []rawName // the names as written of the open elements that are mended
 	skipping    bool      // Skip is passing over an element: text and attributes are not read
@@ -773,6 +781,7 @@ func (s *Scanner) reset(opts *Options) {
 		s.heads[i] = -1
 	}
 	s.attrs, s.scratch, s.attrBuf, s.tag, s.read = s.attrs[:0], s.scratch[:0], s.attrBuf[:0], nil, s.read[:0]
+	s.lateDecls = s.lateDecls[:0]
 	s.frames, s.attrNested = s.frames[:0], s.attrNested[:0]
 	s.closing, s.over, s.deepDecl, s.deep, s.skips, s.cutBrackets = 0, 0, 0, 0, 0, 0
 
@@ -2576,7 +2585,7 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 		return needMore
 	}
 	name := b[1:i]
-	s.attrs = s.attrs[:0]
+	s.attrs, s.lateDecls = s.attrs[:0], s.lateDecls[:0]
 	var selfClose, declares bool
 	switch {
 	case b[i] == '>':
@@ -2886,6 +2895,10 @@ func (s *Scanner) attrsStrict(b []byte, i int) (int, bool, bool, scanStatus) {
 		}
 		if len(s.attrs) >= s.maxAttrs {
 			s.attrCut()
+			if isDeclaration(b[start:nameEnd]) {
+				s.lateDecl(start, nameEnd, acolon, i, i+n)
+				declares = true
+			}
 		} else {
 			if f := attrFirst[b[start]]; f != 0 {
 				if f == firstX {
@@ -3048,6 +3061,10 @@ func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 		}
 		if len(s.attrs) >= s.maxAttrs {
 			cut++
+			if isDeclaration(b[start:nameEnd]) {
+				s.lateDecl(start, nameEnd, acolon, vs, ve)
+				declares = true
+			}
 			continue
 		}
 		if b[start] == 'x' && nameEnd-start >= 5 {
@@ -3061,6 +3078,32 @@ func (s *Scanner) attrsLenient(b []byte, i int) (int, bool, bool, scanStatus) {
 }
 
 var xmlnsPrefix = []byte("xmlns")
+
+// isDeclaration reports whether an attribute's name is that of a namespace
+// declaration: "xmlns" or "xmlns:" and a prefix.
+func isDeclaration(name []byte) bool {
+	return bytes.HasPrefix(name, xmlnsPrefix) && (len(name) == 5 || name[5] == ':')
+}
+
+// lateDecl keeps a namespace declaration past MaxAttrs, to be bound by
+// push. Not inlined: the loops over the attributes stay as short as they
+// were.
+//
+//go:noinline
+func (s *Scanner) lateDecl(name, nameEnd, colon, value, valueEnd int) {
+	s.lateDecls = append(s.lateDecls, attr{int32(name), int32(nameEnd), int32(colon), int32(value), int32(valueEnd)})
+}
+
+// bindDecl binds prefix ("" for the default namespace) to uri, for a
+// declaration of the tag push opens.
+func (s *Scanner) bindDecl(prefix, uri []byte) {
+	s.declFlaws(prefix, uri)
+	if s.declare(prefix, uri) == SpaceUnknown && !uriRef(uri) {
+		// A namespace name the reader names (Options.Spaces) is a URI
+		// reference; another is looked at here.
+		s.Stats.Malformed[RuleNamespace]++
+	}
+}
 
 // push opens an element: it records the namespace declarations among the
 // attributes just parsed, resolves the element's own namespace and puts
@@ -3122,13 +3165,17 @@ func (s *Scanner) push(name []byte, colon int, declares bool) {
 		default:
 			continue // an ordinary attribute whose name starts with "xmlns"
 		}
-		uri := s.attrValue(i)
-		s.declFlaws(prefix, uri)
-		if s.declare(prefix, uri) == SpaceUnknown && !uriRef(uri) {
-			// A namespace name the reader names (Options.Spaces) is a
-			// URI reference; another is looked at here.
-			s.Stats.Malformed[RuleNamespace]++
+		s.bindDecl(prefix, s.attrValue(i))
+	}
+	for i := range s.lateDecls {
+		// Past MaxAttrs, not given as attributes, but bound: a
+		// declaration changes what the names around it mean.
+		a := &s.lateDecls[i]
+		var prefix []byte
+		if aname := s.attrName(a); len(aname) > 5 {
+			prefix = aname[6:]
 		}
+		s.bindDecl(prefix, s.decodeValue(s.tag[a.value:a.valueEnd]))
 	}
 	if int(e.bindMark) != len(s.binds) {
 		s.gen++
@@ -3913,7 +3960,9 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 			}
 		}
 		if i == first || i == len(raw) || raw[i] != ';' {
-			s.Stats.Repairs++
+			if i < len(raw) || !s.cutByError(raw) {
+				s.Stats.Repairs++
+			}
 			if i < len(raw) || !s.endsInput(raw) {
 				// Not a reference the end of the input cuts short, which
 				// more digits and a ';' could complete.
@@ -3933,7 +3982,9 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 	}
 	name, n, ok := refName(raw)
 	if !ok {
-		s.Stats.Repairs++
+		if !refOpen(raw) || !s.cutByError(raw) {
+			s.Stats.Repairs++
+		}
 		if !refOpen(raw) || !s.endsInput(raw) {
 			s.Stats.Malformed[RuleAmpersand]++
 		}
@@ -3960,23 +4011,49 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 // decoded or checked, and the attributes by their syntax alone (a name,
 // '=', a quoted value), their values not decoded: Stats counts nothing in
 // them (an unknown reference, a byte that is not UTF-8, an attribute or
-// value cut), and an error in the text or in a value is not found, where
-// an error in a tag's syntax is; nor is a prefix not declared, since the
-// declarations inside are not read. The rest of the scan is as if the
-// element had been read token by token. With Recover or Resolve, where
-// what is inside can change the structure, Skip reads it token by token.
+// value cut, an element nested past MaxDepth, a tag or processing
+// instruction past MaxTokenBytes), and an error in the text or in a value
+// is not found, where an error in a tag's syntax is; nor is a prefix not
+// declared, since the declarations inside are not read. The rest of the
+// scan is as if the element had been read token by token. With Recover or
+// Resolve, where what is inside can change the structure, Skip reads it
+// token by token, and counts what it reads, but for the cuts of the
+// bounds (Stats.Cuts): nothing inside is given, so a bound cuts nothing
+// the caller is given. Interrupt is asked as Next asks it, the tokens
+// Skip reads counted with the constructs.
 func (s *Scanner) Skip() bool {
 	depth := s.Depth()
 	s.skipping = !s.recover && s.resolve == nil
-	if s.skipping {
-		// Nothing inside is counted as breaking a rule: what is read of
-		// it is its structure.
-		m := s.Stats.Malformed
-		defer func() { s.Stats.Malformed = m }()
-	}
-	defer func() { s.skipping = false }()
+	st := s.Stats
+	defer func() {
+		if s.skipping {
+			// Nothing inside is counted: what is read of it is its
+			// structure.
+			s.Stats = st
+		} else {
+			cur, was := s.Stats.cutCounts(), st.cutCounts()
+			for i := range cur {
+				*cur[i] = *was[i]
+			}
+		}
+		s.skipping = false
+	}()
 	for s.Depth() >= depth {
-		if s.Next() == EOF {
+		if !s.askNow() || s.Next() == EOF {
+			return false
+		}
+	}
+	return true
+}
+
+// askNow counts a token read by Skip or AppendText, which make tokens the
+// caller does not see, and every 1,024 constructs (with those Next passes
+// over) asks Options.Interrupt whether to stop. It reports false, the scan
+// ended, if it says so.
+func (s *Scanner) askNow() bool {
+	if s.skips++; s.skips&1023 == 0 && s.interrupt != nil {
+		if err := s.interrupt(); err != nil {
+			s.fail(err)
 			return false
 		}
 	}
@@ -3988,6 +4065,9 @@ func (s *Scanner) Skip() bool {
 func (s *Scanner) AppendText(dst []byte) []byte {
 	depth := s.Depth()
 	for s.Depth() >= depth {
+		if !s.askNow() {
+			return dst
+		}
 		switch s.Next() {
 		case Text:
 			dst = append(dst, s.text...)

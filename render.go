@@ -37,8 +37,11 @@ type RenderOptions struct {
 	// names, "<!-- loc page 3 bbox=72,90,540,130 -->" in Markdown (a
 	// comment, not shown), "[loc body 1 offset=1234 length=310]" in plain
 	// text. offset is written whenever length is, 0 included. A value
-	// with a space, a quote, "=", "]" or "--" is written quoted, as Go
-	// quotes strings. A block run on to the one before it (a continued
+	// that is empty or holds a space, a quote, "=", "]", "--", a control
+	// character (a tab or line end too) or bytes that are not UTF-8 is
+	// written quoted, as Go quotes strings; in Markdown "--" in it is written "-\x2d", so that
+	// the line stays one comment and strconv.Unquote gives the value
+	// back. A block run on to the one before it (a continued
 	// paragraph or table) is part of that block's text and gets no line
 	// of its own. In Markdown the line ends a list or quote: the items
 	// after it begin another.
@@ -82,10 +85,16 @@ func (d *Document) Text() string {
 // WriteMarkdown renders the document's parts to w as Markdown.
 //
 // Text that would be read as Markdown structure at the start of a line
-// ("# ", "> ", "- ", "1. ") is escaped, so a paragraph stays a paragraph.
-// Inline characters are not escaped. Of Spans, links are rendered, as
-// [text](<address>), and so are the links of table cells; formatting is
-// not.
+// ("# ", "> ", "- ", "1. ", the start of an HTML block such as "<div" or
+// "<!--", a link reference definition "[x]: ") is escaped, so a
+// paragraph stays a paragraph. Inline characters are not escaped. Each
+// list item is an item of its own: one whose marker Markdown does not
+// read as a list marker ("a)", "4.2.1") is a bullet item that begins
+// with its marker ("- a) text"). A footnote is a paragraph that begins
+// with its mark, "\[^1]: text", not a footnote definition, which
+// renderers leave out when no reference is written to it. Of Spans,
+// links are rendered, as [text](<address>), and so are the links of table
+// cells; formatting is not.
 func (d *Document) WriteMarkdown(w io.Writer, opts *RenderOptions) error {
 	return d.render(w, opts, true)
 }
@@ -226,6 +235,9 @@ type Renderer struct {
 	inStored bool
 	// cur is the part whose blocks are being written (LocMarkers).
 	cur *Part
+	// list are the list items open in the Markdown written, outermost
+	// first, while list items are written one after another (listItem).
+	list []listLevel
 
 	// label is the line that names the document opened, a child written
 	// as a document of its own, until it is written: before the first
@@ -456,7 +468,7 @@ func (r *Renderer) block(b *Block) {
 		r.linked = linked
 	}
 	if r.opts.LocMarkers && !joined && b.Loc != (Location{}) {
-		r.marker(locLabel(r.cur, &b.Loc))
+		r.marker(locLabel(r.cur, &b.Loc, r.md))
 	}
 	switch {
 	case !r.any:
@@ -526,20 +538,21 @@ func (r *Renderer) markdown(b *Block, joined bool) {
 		w.WriteString(oneLine(b.Text))
 
 	case KindListItem:
-		indent := strings.Repeat("    ", max(int(b.Level), 1)-1)
-		marker := "-"
-		if b.Ordered {
-			marker = "1."
-			if b.Marker != "" {
-				marker = b.Marker
-			}
+		if joined && len(r.list) > 0 {
+			// Its text goes on in the item it continues.
+			top := &r.list[len(r.list)-1]
+			top.text = top.text || strings.TrimSpace(b.Text) != ""
+			rest := strings.Repeat(" ", top.col)
+			r.lines(b.Text, rest, rest)
+			break
 		}
-		rest := indent + strings.Repeat(" ", len(marker)+1)
-		first := indent + marker + " "
-		if joined {
-			first = rest
+		marker, text, apart := r.listItem(b)
+		if apart {
+			w.WriteByte('\n')
 		}
-		r.lines(b.Text, first, rest)
+		indent := r.list[len(r.list)-1].col - len(marker) - 1
+		rest := strings.Repeat(" ", indent+len(marker)+1)
+		r.lines(text, strings.Repeat(" ", indent)+marker+" ", rest)
 
 	case KindQuote:
 		prefix := strings.Repeat("> ", max(int(b.Level), 1))
@@ -582,9 +595,14 @@ func (r *Renderer) markdown(b *Block, joined bool) {
 		}
 
 	case KindFootnote:
+		// A paragraph that begins with its mark: "\[^1]: text", escaped
+		// so that no renderer takes it for a footnote's definition, which
+		// a renderer leaves out when no reference to it is written, and
+		// none is (the reference stands in a block's text, and the
+		// libraries do not give where).
 		first := ""
 		if b.Marker != "" && !joined {
-			first = "[^" + b.Marker + "]: "
+			first = `\[^` + oneLine(b.Marker) + "]: "
 		}
 		r.lines(b.Text, first, "")
 
@@ -614,6 +632,86 @@ func (r *Renderer) markdown(b *Block, joined bool) {
 	default: // paragraph, caption, note, header, footer, unknown
 		r.lines(withMarker(b, joined), "", "")
 	}
+}
+
+// listLevel is a list item open in the Markdown written: its level and
+// the column at which its text begins.
+type listLevel struct {
+	level, col int
+	text       bool // it has text (a paragraph, in Markdown)
+}
+
+// listItem opens b, a list item that does not continue the one before
+// it, among the items open (r.list), and returns the marker and the text
+// to write for it.
+//
+// An item is written at the column where the text of the nearest item
+// open before it at a lower level begins, so that Markdown reads it as
+// that item's child, and at column 0 where there is none: a level the
+// source skips is no deeper in Markdown, and a list that resumes after
+// another block begins at the margin, never indented as code. So every
+// item is an item of its own in a CommonMark or GFM renderer, never run
+// into the text of the one before it.
+//
+// An ordered item's marker is its own where Markdown reads it as one (1
+// to 9 digits and "." or ")"); any other marker ("a)", "(i)", "4.2.1",
+// "Article 1") is the start of the text of a bullet item ("- a) text"),
+// kept as the text it is.
+//
+// apart is set where the item must be set apart from the one before it by
+// a blank line: the first item under another, right after that item's
+// text, which it would otherwise interrupt, and which CommonMark lets an
+// item do only if it has text and, if ordered, begins at 1. Else its line
+// would be read as more of that text, or an empty bullet as the line under
+// a heading.
+func (r *Renderer) listItem(b *Block) (marker, text string, apart bool) {
+	if r.prev != KindListItem {
+		r.list = r.list[:0]
+	}
+	level := max(int(b.Level), 1)
+	n := len(r.list)
+	for len(r.list) > 0 && r.list[len(r.list)-1].level >= level {
+		r.list = r.list[:len(r.list)-1]
+	}
+	indent := 0
+	// Right after its parent's text, if it has any.
+	under := len(r.list) > 0 && len(r.list) == n && r.list[n-1].text
+	if n := len(r.list); n > 0 {
+		indent = r.list[n-1].col
+	}
+	marker, text = "-", b.Text
+	if b.Ordered {
+		switch m := oneLine(b.Marker); {
+		case m == "":
+			marker = "1."
+		case orderedMarker(m):
+			marker = m
+		case text == "":
+			text = m
+		default:
+			text = m + " " + text
+		}
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	apart = under && (strings.TrimLeft(first, " \t") == "" || marker != "-" && !startsAtOne(marker))
+	r.list = append(r.list, listLevel{level, indent + len(marker) + 1, strings.TrimSpace(text) != ""})
+	return marker, text, apart
+}
+
+// startsAtOne reports whether the ordered list marker m numbers its item
+// 1 ("1.", "01)").
+func startsAtOne(m string) bool {
+	return strings.TrimLeft(m[:len(m)-1], "0") == "1"
+}
+
+// orderedMarker reports whether m is the marker of an ordered list item
+// in CommonMark: 1 to 9 digits followed by "." or ")".
+func orderedMarker(m string) bool {
+	n := 0
+	for n < len(m) && m[n] >= '0' && m[n] <= '9' {
+		n++
+	}
+	return n >= 1 && n <= 9 && n+1 == len(m) && (m[n] == '.' || m[n] == ')')
 }
 
 // withMarker is the text of a block whose kind has no place of its own
@@ -648,7 +746,8 @@ func (r *Renderer) lines(text, first, rest string) {
 
 // escapeLine backslash-escapes whatever at the start of line would make
 // Markdown read it as structure: a heading, quote, list item, rule, setext
-// underline, code fence or indented code.
+// underline, code fence, indented code, an HTML block or a link reference
+// definition.
 func escapeLine(line string) string {
 	s := strings.TrimLeft(line, " \t")
 	if s == "" {
@@ -675,6 +774,24 @@ func escapeLine(line string) string {
 		if strings.HasPrefix(s, "```") || strings.HasPrefix(s, "~~~") {
 			return `\` + s
 		}
+	case c == '<':
+		// Every start of a CommonMark HTML block (its kinds 1 to 7: a
+		// tag, a closing tag, "<!--", "<?", "<!" and "<![CDATA[") is "<"
+		// followed by a letter, "/", "!" or "?". The block would take the
+		// line, and up to its end the lines after it, as HTML. Some such
+		// lines start none: "<https://x>", an autolink, is then shown as
+		// the text it is, its brackets included, not as a link.
+		if len(s) > 1 && (isASCIILetter(s[1]) || s[1] == '/' || s[1] == '!' || s[1] == '?') {
+			return `\` + s
+		}
+	case c == '[':
+		// "[label]: destination" defines a link and is not shown. A
+		// label may go on over the next lines, so a "[" with no "]" after
+		// it on the line is escaped too. A link the renderer writes,
+		// "[text](<address>)", has "(" after its "]".
+		if end := closingBracket(s); end < 0 || end+1 < len(s) && s[end+1] == ':' {
+			return `\` + s
+		}
 	case c >= '0' && c <= '9':
 		n := 0
 		for n < len(s) && s[n] >= '0' && s[n] <= '9' {
@@ -685,6 +802,22 @@ func escapeLine(line string) string {
 		}
 	}
 	return s
+}
+
+func isASCIILetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
+
+// closingBracket returns the place in s of the first "]" not escaped by a
+// backslash, or -1.
+func closingBracket(s string) int {
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case ']':
+			return i
+		}
+	}
+	return -1
 }
 
 func (r *Renderer) markdownTable(t *Table, joined bool) {
@@ -971,8 +1104,10 @@ func childLabel(c *Document, path, parent string) string {
 
 // locLabel is the label of a block's place for LocMarkers: "loc", the
 // part's kind and number, and the fields of l under their JSON names, in
-// their JSON order.
-func locLabel(p *Part, l *Location) string {
+// their JSON order. In Markdown (md) the line is a comment, which "--"
+// would end (marker): a quoted value writes it "-\x2d", which
+// strconv.Unquote reads as "--".
+func locLabel(p *Part, l *Location, md bool) string {
 	var b strings.Builder
 	b.WriteString("loc")
 	if p != nil {
@@ -985,6 +1120,9 @@ func locLabel(p *Part, l *Location) string {
 		if v == "" || strings.ContainsAny(v, " \t\n\r\"=]") || strings.Contains(v, "--") || !utf8.ValidString(v) ||
 			strings.IndexFunc(v, func(c rune) bool { return c < 0x20 || c == 0x7F }) >= 0 {
 			v = strconv.Quote(v)
+			if md {
+				v = strings.ReplaceAll(v, "--", `-\x2d`)
+			}
 		}
 		b.WriteString(" " + key + "=" + v)
 	}
