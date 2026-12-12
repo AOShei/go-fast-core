@@ -121,7 +121,8 @@ var (
 	// counted (RuleDoctype, Stats.InternalSubsets).
 	ErrDTD = errors.New("xmlscan: a document type declaration with an internal subset is not accepted")
 	// ErrDepth: without Options.Recover, Options.FlattenDeep or
-	// Options.DeepNames, elements nested deeper than Options.MaxDepth.
+	// Options.DeepNames, elements nested deeper than Options.MaxDepth,
+	// but inside an element Skip passes over.
 	ErrDepth = errors.New("xmlscan: elements nested too deeply")
 	// ErrTokenTooLarge is not returned: a construct longer than
 	// Options.MaxTokenBytes is cut there and counted in Stats (TagsCut,
@@ -163,7 +164,9 @@ type Options struct {
 	// MaxDepth bounds element nesting. Deeper is ErrDepth, or, with
 	// Recover or FlattenDeep, an element read as part of its ancestor and
 	// counted in Stats.Flattened, or, with DeepNames, an element given as
-	// tokens and counted in Stats.DeepNamed. Zero means DefaultMaxDepth.
+	// tokens and counted in Stats.DeepNamed. Inside an element Skip
+	// passes over, deeper elements are passed over too, with none of these
+	// options, and counted nowhere. Zero means DefaultMaxDepth.
 	MaxDepth int
 	// MaxTokenBytes bounds the size of one tag, processing instruction,
 	// document type declaration or reference, read from a reader or from
@@ -637,6 +640,7 @@ type Scanner struct {
 	prefixed    bool      // an attribute of the current start tag has a prefix (attrFlaws)
 	raws        []rawName // the names as written of the open elements that are mended
 	skipping    bool      // Skip is passing over an element: text and attributes are not read
+	inSkip      bool      // Skip is passing over an element, in either way: one past MaxDepth is no error
 	attrFix     [][]byte  // the attribute names made valid UTF-8, by index; nil for one that is
 	attrNested  [][]byte  // entities being expanded in an attribute value
 	endURI      []byte
@@ -2617,7 +2621,7 @@ func (s *Scanner) startTag(b []byte) scanStatus {
 			s.root()
 			goto push
 		}
-		if !s.recover && !s.flatten {
+		if !s.recover && !s.flatten && !s.inSkip {
 			s.fail(fmt.Errorf("%w (limit %d) at byte %d", ErrDepth, s.maxDepth, s.here()))
 			return failed
 		}
@@ -4011,8 +4015,9 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 // decoded or checked, and the attributes by their syntax alone (a name,
 // '=', a quoted value), their values not decoded: Stats counts nothing in
 // them (an unknown reference, a byte that is not UTF-8, an attribute or
-// value cut, an element nested past MaxDepth, a tag or processing
-// instruction past MaxTokenBytes), and an error in the text or in a value
+// value cut, an element nested past MaxDepth, which is no error here
+// without FlattenDeep too, a tag or processing instruction past
+// MaxTokenBytes), and an error in the text or in a value
 // is not found, where an error in a tag's syntax is; nor is a prefix not
 // declared, since the declarations inside are not read. The rest of the
 // scan is as if the element had been read token by token. With Recover or
@@ -4024,6 +4029,7 @@ func (s *Scanner) reference(buf, raw []byte) ([]byte, int, bool) {
 func (s *Scanner) Skip() bool {
 	depth := s.Depth()
 	s.skipping = !s.recover && s.resolve == nil
+	s.inSkip = true
 	st := s.Stats
 	defer func() {
 		if s.skipping {
@@ -4036,7 +4042,7 @@ func (s *Scanner) Skip() bool {
 				*cur[i] = *was[i]
 			}
 		}
-		s.skipping = false
+		s.skipping, s.inSkip = false, false
 	}()
 	for s.Depth() >= depth {
 		if !s.askNow() || s.Next() == EOF {
