@@ -13,9 +13,10 @@
 //     made. Nothing the value holds is dropped: a value with a time of day
 //     keeps it.
 //   - Padding is not reproduced. A format can ask for blank space the width
-//     of a digit or of some character, and for a character repeated to fill
-//     the cell. Such space is written as one ordinary space, and space at
-//     the ends is removed.
+//     of a digit or of some character, written as one ordinary space, and
+//     for a character repeated to fill the cell, written as nothing, as
+//     LibreOffice's text has it ("$"* #,##0.00 writes 1234.5 as
+//     "$1,234.50"). Space at the ends is removed.
 //
 // The behaviour was fixed against what LibreOffice displays for a table of
 // formats and values (testdata/libreoffice.tsv), and follows it where spreadsheet
@@ -668,7 +669,10 @@ const (
 	Shown Result = iota
 	// Blank: the format displays nothing for this value. The value is
 	// written in full instead, so that it is not lost; the caller can
-	// report that the cell hides it.
+	// report that the cell hides it. Zero shown as nothing is not Blank:
+	// Number gives "" and Shown, as hiding zeros is an everyday choice.
+	// Text and TextKept give Blank for any text the format hides, white
+	// space alone included.
 	Blank
 	// Date: the value is a date or a time, written in ISO 8601.
 	Date
@@ -739,7 +743,9 @@ func (f *Format) Number(dst []byte, v float64, date1904 bool) ([]byte, Result) {
 	return dst, Shown
 }
 
-// Text appends a cell's text as the format displays it.
+// Text appends a cell's text as the format displays it. Where the format
+// shows no text and the cell holds some, white space alone included, the
+// text is written instead, and the result is Blank.
 func (f *Format) Text(dst []byte, text string) ([]byte, Result) {
 	if f.text == nil {
 		return append(dst, text...), Shown
@@ -759,8 +765,10 @@ func (f *Format) Text(dst []byte, text string) ([]byte, Result) {
 			shows = true
 		}
 	}
-	if !shows && strings.TrimSpace(text) != "" {
-		// The format replaces the text with its own, or with nothing.
+	if !shows && text != "" {
+		// The format replaces the text with its own, or with nothing:
+		// the text is kept and reported, white space alone included (a
+		// cell that holds a space is not empty).
 		dst = append(dst[:start], text...)
 		return dst, Blank
 	}
@@ -771,7 +779,9 @@ func (f *Format) Text(dst []byte, text string) ([]byte, Result) {
 // writes it: the cell's text is kept as it is, space at its ends
 // included, and the space the format adds before or after it (padding, a
 // literal space) is not written at the ends, as for numbers. A format
-// that shows no text gives its own text with no space at the ends.
+// that shows no text gives the cell's text as it is, white space alone
+// included, and Blank; for a cell with no text, its own text with no
+// space at the ends.
 func (f *Format) TextKept(dst []byte, text string) ([]byte, Result) {
 	if f.text == nil {
 		return append(dst, text...), Shown
@@ -794,8 +804,10 @@ func (f *Format) TextKept(dst []byte, text string) ([]byte, Result) {
 			shows = true
 		}
 	}
-	if !shows && strings.TrimSpace(text) != "" {
-		// The format replaces the text with its own, or with nothing.
+	if !shows && text != "" {
+		// The format replaces the text with its own, or with nothing:
+		// the text is kept and reported, white space alone included (a
+		// cell that holds a space is not empty).
 		dst = append(dst[:start], text...)
 		return dst, Blank
 	}
