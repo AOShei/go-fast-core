@@ -2,7 +2,9 @@ package xmlscan
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
+	"hash/maphash"
 	"math/bits"
 	"net/netip"
 	"slices"
@@ -355,6 +357,15 @@ func (s *Scanner) endsInput(b []byte) bool {
 	return s.eof && len(s.frames) == 0 && len(b) > 0 && s.end > 0 && &b[len(b)-1] == &s.buf[s.end-1]
 }
 
+// cutByError reports whether b, a slice of the window, runs to the end of
+// the input and that end is a reader's error: what b ends with is cut
+// short by the error, and is not repaired as at a clean end (README, XML
+// scanner, "At the end of the input"): a reference it cuts short is text
+// as written, to the error, and not counted in Repairs.
+func (s *Scanner) cutByError(b []byte) bool {
+	return s.late != nil && s.endsInput(b)
+}
+
 // refOpen reports whether raw, a '&' and what follows it, which is no
 // reference, could be the start of a named reference that more bytes
 // complete: a name so far, no longer than MaxEntityName, without its ';'.
@@ -615,25 +626,62 @@ func (s *Scanner) dupAttrs(expand bool) {
 	}
 }
 
-// dupSorted is dupAttrs for a tag of many attributes.
+// dupSorted is dupAttrs for a tag of many attributes. Each attribute is
+// given a print that two attributes sameAttr finds the same share: a hash
+// of its namespace and local name where expand finds its prefix bound
+// (but xmlns), else of its name. Sorted by print, an attribute is looked
+// at against those before it with its print: almost always only the same
+// attribute repeated, which the first look finds, so the time grows with
+// the attributes, not with their square, whatever their names (a print of
+// length and last byte put 1,024 attributes in one group: CORE-R6).
 func (s *Scanner) dupSorted(expand bool) {
 	keys := s.dupKeys[:0]
 	for i := range s.attrs {
-		a := &s.attrs[i]
-		print := uint64(a.nameEnd-a.name-a.colon)<<8 | uint64(s.tag[a.nameEnd-1])
-		keys = append(keys, print<<32|uint64(i))
+		keys = append(keys, dupKey{s.attrPrint(&s.attrs[i], expand), int32(i)})
 	}
-	slices.Sort(keys)
+	slices.SortFunc(keys, func(a, b dupKey) int {
+		if a.print != b.print {
+			return cmp.Compare(a.print, b.print)
+		}
+		return cmp.Compare(a.i, b.i)
+	})
 	for k := 1; k < len(keys); k++ {
-		j := int(uint32(keys[k]))
-		for m := k - 1; m >= 0 && keys[m]>>32 == keys[k]>>32; m-- {
-			if s.sameAttr(int(uint32(keys[m])), j, expand) {
+		for m := k - 1; m >= 0 && keys[m].print == keys[k].print; m-- {
+			s.dupLooks++
+			if s.sameAttr(int(keys[m].i), int(keys[k].i), expand) {
 				s.Stats.Malformed[RuleDuplicateAttr]++
 				break
 			}
 		}
 	}
 	s.dupKeys = keys
+}
+
+// dupKey is an attribute's print and its place in the tag (dupSorted).
+type dupKey struct {
+	print uint64
+	i     int32
+}
+
+// dupSeed seeds the prints of dupSorted. The prints decide only the order
+// attributes are looked at in, not what is counted.
+var dupSeed = maphash.MakeSeed()
+
+// attrPrint is a's print for dupSorted.
+func (s *Scanner) attrPrint(a *attr, expand bool) uint64 {
+	if expand && a.colon > 0 {
+		if p := s.attrPrefix(a); string(p) != "xmlns" {
+			if b := s.resolveBind(p, false); b != bindUndeclared {
+				var h maphash.Hash
+				h.SetSeed(dupSeed)
+				h.Write(s.uriOf(b))
+				h.WriteByte(0)
+				h.Write(s.attrLocal(a))
+				return h.Sum64()
+			}
+		}
+	}
+	return maphash.Bytes(dupSeed, s.tag[a.name:a.nameEnd])
 }
 
 // sameAttr reports whether attributes i and j have the same name, or,

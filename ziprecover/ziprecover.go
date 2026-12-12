@@ -24,6 +24,7 @@ package ziprecover
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"compress/flate"
 	"encoding/binary"
 	"errors"
@@ -156,15 +157,19 @@ func owns(r io.ReaderAt, zr *zip.Reader) bool {
 // Message is the text of the input.repaired warning for a recovered
 // archive, worded the same in every library: "the archive's directory
 // cannot be read: the file is cut short or damaged. N members were found
-// by their own headers", then "; the last, NAME, breaks off" or "; any
-// that followed are lost". label cleans the member's name for the
-// message, as the library cleans names; nil removes control characters
-// and bounds it to 256 bytes.
+// by their own headers" (for one, "1 member was found by its own header"),
+// then "; the last, NAME, breaks off" or "; any that followed are lost".
+// label cleans the member's name for the message, as the library cleans
+// names; nil removes control characters and bounds it to 256 bytes.
 func (r *Recovery) Message(label func(string) string) string {
 	if label == nil {
 		label = defaultLabel
 	}
-	s := fmt.Sprintf("the archive's directory cannot be read: the file is cut short or damaged. %d members were found by their own headers", r.Members)
+	found := fmt.Sprintf("%d members were found by their own headers", r.Members)
+	if r.Members == 1 {
+		found = "1 member was found by its own header"
+	}
+	s := "the archive's directory cannot be read: the file is cut short or damaged. " + found
 	if r.Cut != "" {
 		return s + "; the last, " + label(r.Cut) + ", breaks off"
 	}
@@ -358,6 +363,11 @@ scan:
 	tail := append(dir, end[:]...)
 
 	zr, err := zip.NewReader(&withDirectory{r: r, size: size, tail: tail}, size+int64(len(tail)))
+	if errors.Is(err, zip.ErrInsecurePath) && zr != nil {
+		// Read whole, as Open reads a sound archive: the names are the
+		// caller's to clean (GODEBUG zipinsecurepath=0).
+		err = nil
+	}
 	if err != nil {
 		return nil, nil, ErrNoMembers
 	}
@@ -428,11 +438,15 @@ func (e *ender) end(data, budget int64) (used, n int64, sum uint32, err error) {
 // before it. It returns the data's length and CRC-32, where the next
 // member begins, the bytes it checksummed (charged to budget), and
 // whether one was found. The sizes and the CRC-32 together cannot match
-// by chance.
+// by chance. The CRC-32 is carried on from one place looked at to the
+// next, so that each byte is checksummed once, however many places look
+// like a descriptor.
 func (e *ender) storedEnd(data, budget int64) (n int64, sum uint32, after, spent int64, ok bool, err error) {
 	const chunk = 64 << 10
 	buf := make([]byte, chunk+16)
 	var tail [4]byte
+	var running uint32 // the CRC-32 of the data's first upTo bytes
+	var upTo int64
 	for base := data; base < e.size || base == data; base += chunk {
 		got, _ := e.r.ReadAt(buf[:min(int64(len(buf)), e.size-base)], base)
 		b := buf[:got]
@@ -462,14 +476,16 @@ func (e *ender) storedEnd(data, budget int64) (n int64, sum uint32, after, spent
 					continue
 				}
 			}
-			if spent += k; spent > budget {
+			if spent += k - upTo; spent > budget {
 				return 0, 0, 0, spent, false, ErrBudget
 			}
-			h := crc32.NewIEEE()
-			if _, err := io.Copy(h, io.NewSectionReader(e.r, data, k)); err != nil {
+			sum, err := crcOn(running, e.r, data+upTo, k-upTo)
+			if err != nil {
+				spent -= k - upTo
 				continue
 			}
-			if h.Sum32() == crc {
+			running, upTo = sum, k
+			if running == crc {
 				return k, crc, end, spent, true, nil
 			}
 		}
@@ -478,6 +494,20 @@ func (e *ender) storedEnd(data, budget int64) (n int64, sum uint32, after, spent
 		}
 	}
 	return 0, 0, 0, spent, false, nil
+}
+
+// crcOn returns sum carried on over the n bytes of r at off.
+func crcOn(sum uint32, r io.ReaderAt, off, n int64) (uint32, error) {
+	var buf [32 << 10]byte
+	for n > 0 {
+		got, err := r.ReadAt(buf[:min(n, int64(len(buf)))], off)
+		sum = crc32.Update(sum, crc32.IEEETable, buf[:got])
+		off, n = off+int64(got), n-int64(got)
+		if n > 0 && (err != nil || got == 0) {
+			return 0, cmp.Or(err, io.ErrUnexpectedEOF)
+		}
+	}
+	return sum, nil
 }
 
 // headerStart reports whether b is the signature of a member's header, a

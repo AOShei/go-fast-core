@@ -280,7 +280,10 @@ func TestDeepNamesSkip(t *testing.T) {
 		if s.Next() != Start || string(s.Name()) != "c" || s.Depth() != 2 {
 			t.Fatalf("after skip: %v %s %d %v", s.Kind(), s.Name(), s.Depth(), s.Err())
 		}
-		if s.Stats.DeepNamed != 8 {
+		// What Skip passes over is not cut for the caller: nothing of
+		// it is given (CORE-R11; until then the 8 elements were counted,
+		// with Recover and without).
+		if s.Stats.DeepNamed != 0 {
 			t.Errorf("counted %+v", s.Stats)
 		}
 
