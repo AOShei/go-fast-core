@@ -162,7 +162,11 @@ const (
 	// ImagesNone emits no image blocks. An image's alternative text, text
 	// its author wrote, is kept: a note block where the image stood, with
 	// Attrs[AttrNoteType] = NoteAttribute and Attrs["attribute"] the
-	// format's own name for it (PDF "Alt", HTML "alt", Word "descr").
+	// format's own name for it (PDF "Alt", HTML "alt", Word "descr", a
+	// MIME part's "Content-Description"). The note has the image block's
+	// Loc and the Display reasons that block would have: what the file
+	// declares of the image is declared of its text. An image with no
+	// alternative text, or an empty one, gives no note.
 	// WarnPartImageOnly is still reported. For callers that want text
 	// only and know what they leave out.
 	ImagesNone
