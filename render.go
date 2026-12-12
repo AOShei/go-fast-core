@@ -389,7 +389,10 @@ func (r *Renderer) skip(b *Block) bool {
 	case b.Kind.Furniture() && !r.opts.Furniture:
 		return true
 	case b.Kind == KindTable:
-		return b.Table == nil || len(b.Table.Rows) == 0 || len(b.Table.Rows[0]) == 0
+		// A table whose cells hold no text shows nothing: what it holds
+		// (a formula, a value the cell does not show) is in its cells'
+		// details, in JSON.
+		return b.Table == nil || len(b.Table.Rows) == 0 || len(b.Table.Rows[0]) == 0 || b.Table.noText()
 	case b.Kind == KindImage && !r.md:
 		return b.Text == ""
 	case b.Kind == KindThematicBreak && !r.md:
@@ -1158,4 +1161,16 @@ func locLabel(p *Part, l *Location, md bool) string {
 		str("element", l.Element)
 	}
 	return b.String()
+}
+
+// noText reports whether no cell of t holds text.
+func (t *Table) noText() bool {
+	for _, row := range t.Rows {
+		for _, cell := range row {
+			if cell != "" {
+				return false
+			}
+		}
+	}
+	return true
 }
