@@ -146,8 +146,8 @@ func TestMarkdown(t *testing.T) {
 Revenue grew in every région.
 
 - EMEA up
-    a. UK flat
-       second line
+  - a. UK flat
+    second line
 
 | Region | Rev |
 | --- | --- |
