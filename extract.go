@@ -159,9 +159,12 @@ const (
 	// ImagesData additionally fills Image.Data with the encoded bytes,
 	// for a caller that looks at the pictures.
 	ImagesData
-	// ImagesNone emits no image blocks: the alternative text of images
-	// is then not in the document. WarnPartImageOnly is still reported.
-	// For callers that want text only and know what they leave out.
+	// ImagesNone emits no image blocks. An image's alternative text, text
+	// its author wrote, is kept: a note block where the image stood, with
+	// Attrs[AttrNoteType] = NoteAttribute and Attrs["attribute"] the
+	// format's own name for it (PDF "Alt", HTML "alt", Word "descr").
+	// WarnPartImageOnly is still reported. For callers that want text
+	// only and know what they leave out.
 	ImagesNone
 )
 
