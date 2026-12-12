@@ -213,6 +213,16 @@ func FuzzNumbering(f *testing.F) {
 		n.Instances[0] = &Instance{Definition: 0}
 		n.Instances[1] = &Instance{Definition: 0}
 		n.Instances[1].Override[0] = Override{Start: start, HasStart: true, Level: &d.Levels[2]}
+		if len(ops) > 0 && ops[0]&1 == 1 {
+			n.Language = "fr-FR"
+		}
+		// Every format writes something for a value, in French as in
+		// English, but bullet and none.
+		for _, format := range formats[:11] {
+			if FormatNumberIn(start, format, "fr") == "" || FormatNumberIn(start, format, "") == "" {
+				t.Fatalf("%s of %d empty", format, start)
+			}
+		}
 		var c Counter
 		for _, op := range ops {
 			m, _, _ := c.Next(n, int(op>>7), int(op&0x7F)%(MaxLevels+2)-1)

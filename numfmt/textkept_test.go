@@ -20,8 +20,12 @@ func TestTextKept(t *testing.T) {
 		{`" "@`, "x", "x", Shown},
 		{`"Name: "@`, "  Ada", "Name:   Ada", Shown},
 		{`0;0;0;" kg "`, " x ", " x ", Blank},
-		{`0;0;0;" kg "`, "  ", "kg", Shown},
-		{";;;", "  ", "", Shown},
+		// White space alone is text the format hides, as other text is:
+		// kept and reported (CORE-R20; until then "kg" and "", Shown).
+		{`0;0;0;" kg "`, "  ", "  ", Blank},
+		{";;;", "  ", "  ", Blank},
+		{`0;0;0;" kg "`, "", "kg", Shown},
+		{";;;", "", "", Shown},
 		{";;;", " unseen ", " unseen ", Blank},
 		{`General`, "  x  ", "  x  ", Shown},
 		{`@`, "  x  ", "  x  ", Shown},

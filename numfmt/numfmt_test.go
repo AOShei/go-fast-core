@@ -235,7 +235,9 @@ func TestTextThroughAFormat(t *testing.T) {
 		// A fourth, empty one hides it. The text is kept and reported.
 		{";;;", "unseen", "unseen", Blank},
 		{`0;0;0;"-"`, "replaced", "replaced", Blank},
-		{";;;", "  ", "", Shown},
+		// White space alone too (CORE-R20; until then "", Shown).
+		{";;;", "  ", "  ", Blank},
+		{";;;", "", "", Shown},
 		{"@ @", "twice", "twice ", Shown}, // written once
 	} {
 		out, result := Parse(c.code).Text(nil, c.text)
